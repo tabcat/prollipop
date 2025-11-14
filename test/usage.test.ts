@@ -4,7 +4,7 @@ import { diff } from "../src/diff.js";
 import { DefaultEntry } from "../src/impls.js";
 import { cloneTree, createEmptyTree, mutate, search } from "../src/index.js";
 import { Bucket, Entry, ProllyTree } from "../src/interface.js";
-import { toKey } from "../src/utils.js";
+import { bucketDigestToCid, toKey } from "../src/utils.js";
 
 /**
  * !!!
@@ -99,7 +99,8 @@ describe("usage", () => {
            * It's important to add any new buckets of the tree to the blockstore.
            * This is so they can be fetched later by cursors used by the mutate and diff functions.
            */
-          blockstore.put(added.getCID(), added.getBytes());
+          const { digest, bytes } = added.getAddressed();
+          blockstore.put(bucketDigestToCid(digest), bytes);
         } else {
           console.log(`removed ${removed} from tree.`);
           /**
@@ -173,7 +174,8 @@ describe("usage", () => {
            * In our case the blocks already exist in the blockstore.
            * In a real world case, a second blockstore, which is supplied as the 4th parameter, is network connected.
            */
-          blockstore.put(remote.getCID(), remote.getBytes());
+          const { digest, bytes } = remote.getAddressed();
+          blockstore.put(bucketDigestToCid(digest), bytes);
           lastRemote = remote;
         }
       }

@@ -1,6 +1,4 @@
-import { CID } from "multiformats/cid";
 import { Addressed, Bucket, Context, Entry, ProllyTree } from "./interface.js";
-import { bucketDigestToCid } from "./utils.js";
 
 export class DefaultEntry implements Entry {
   constructor(
@@ -30,14 +28,6 @@ export class DefaultBucket implements Bucket {
 
   getContext(): Context {
     return this.#context;
-  }
-
-  getCID(): CID {
-    return bucketDigestToCid(this.getAddressed().digest);
-  }
-
-  getBytes(): Uint8Array {
-    return this.getAddressed().bytes;
   }
 }
 

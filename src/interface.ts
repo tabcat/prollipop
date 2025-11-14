@@ -1,5 +1,4 @@
 import { Blockstore } from "interface-blockstore";
-import { CID } from "multiformats/cid";
 
 export type Await<T> = Promise<T> | T;
 
@@ -43,9 +42,6 @@ export interface Bucket extends Prefix {
 
   getAddressed(): Addressed;
   getContext(): Context;
-
-  getCID(): CID;
-  getBytes(): Uint8Array;
 }
 
 export interface Addressed {

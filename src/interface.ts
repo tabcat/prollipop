@@ -15,7 +15,7 @@ export interface Entry {
 
 export type KeyLike = Entry | Key;
 
-export type ComparableKey = Key | "MIN_KEY" | "MAX_KEY";
+export type ComparableKey = "MIN_KEY" | Key | "MAX_KEY";
 
 export interface KeyRange {
   0: ComparableKey;

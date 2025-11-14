@@ -1,4 +1,3 @@
-import { base32 } from "multiformats/bases/base32";
 import { CID } from "multiformats/cid";
 import { Addressed, Bucket, Context, Entry, ProllyTree } from "./interface.js";
 import { bucketDigestToCid } from "./utils.js";
@@ -8,10 +7,6 @@ export class DefaultEntry implements Entry {
     readonly key: Entry["key"],
     readonly val: Entry["val"],
   ) {}
-
-  toString() {
-    return `N::k:${base32.encode(this.key)}:v:${base32.encode(this.val)}`;
-  }
 }
 
 export class DefaultBucket implements Bucket {
@@ -43,10 +38,6 @@ export class DefaultBucket implements Bucket {
 
   getBytes(): Uint8Array {
     return this.getAddressed().bytes;
-  }
-
-  toString() {
-    return `B::l:${this.level}:e:${this.entries.length}:d:${base32.encode(this.getAddressed().digest)}`;
   }
 }
 

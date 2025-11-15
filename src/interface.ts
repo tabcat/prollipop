@@ -57,11 +57,11 @@ export interface Addressed {
 
 export interface Context {
   /**
-   * Whether the bucket is the tail of the tree.
+   * Whether the bucket is the first bucket on its level.
    */
   readonly isTail: boolean;
   /**
-   * Whether the bucket is the head of the tree.
+   * Whether the bucket is the last bucket on its level.
    */
   readonly isHead: boolean;
 }

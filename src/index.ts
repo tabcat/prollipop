@@ -14,6 +14,7 @@ import {
 import { ProllyTreeDiff, diff } from "./diff.js";
 import { DefaultProllyTree } from "./impls.js";
 import {
+  AbortOptions,
   Await,
   AwaitIterable,
   Blockfetcher,
@@ -30,6 +31,7 @@ import {
   createEmptyBucket,
   getBucketBoundary,
   loadBucket,
+  storeOptions,
   toKey,
 } from "./utils.js";
 
@@ -57,12 +59,19 @@ export function createEmptyTree(options?: { average: number }): ProllyTree {
 export async function loadTree(
   blockstore: Blockfetcher,
   root: CID,
+  options?: AbortOptions,
 ): Promise<ProllyTree> {
   return new DefaultProllyTree(
-    await loadBucket(blockstore, bucketCidToDigest(root), {
-      isTail: true,
-      isHead: true,
-    }),
+    await loadBucket(
+      blockstore,
+      bucketCidToDigest(root),
+      {
+        isTail: true,
+        isHead: true,
+      },
+      undefined,
+      options,
+    ),
   );
 }
 
@@ -92,11 +101,13 @@ export async function* search(
   blockstore: Blockfetcher,
   tree: ProllyTree,
   keys: AwaitIterable<KeyLike[]>,
+  options?: AbortOptions,
 ): AsyncIterable<KeyLike[]> {
-  const cursor = createCursor(blockstore, tree);
+  const cursor = createCursor(blockstore, tree, options);
   let results: KeyLike[] = [];
 
   for await (let k of ensureSortedKeysIterable(keys)) {
+    options?.signal?.throwIfAborted();
     if (cursor.isDone) {
       yield k.map(toKey);
       continue;
@@ -153,8 +164,10 @@ export async function* range(
   blockstore: Blockstore,
   tree: ProllyTree,
   range: KeyRange,
+  options?: AbortOptions,
 ): AsyncIterable<Entry[]> {
-  const cursor = createCursor(blockstore, tree);
+  options?.signal?.throwIfAborted();
+  const cursor = createCursor(blockstore, tree, options);
   await skipToKey(cursor, range[0], 0);
 
   let bucket: Bucket;
@@ -198,6 +211,7 @@ export async function* merge(
   source: ProllyTree,
   remoteBlockstore?: Blockfetcher,
   choose?: (a: Entry, b: Entry) => Entry,
+  options?: AbortOptions,
 ): AsyncIterable<ProllyTreeDiff> {
   if (target.root.average !== source.root.average) {
     throw new Error("Provided trees are not compatible.");
@@ -211,6 +225,7 @@ export async function* merge(
       target,
       source,
       remoteBlockstore,
+      options,
     )) {
       const add: Entry[] = [];
       for (const [t, s] of entries) {
@@ -229,7 +244,7 @@ export async function* merge(
     }
   }
 
-  yield* mutate(blockstore, target, getDifferentEntries());
+  yield* mutate(blockstore, target, getDifferentEntries(), options);
 }
 
 /**
@@ -249,6 +264,7 @@ export async function* sync(
   target: ProllyTree,
   source: ProllyTree,
   remoteBlockstore?: Blockstore,
+  options?: AbortOptions,
 ): AsyncIterable<CID[]> {
   remoteBlockstore = remoteBlockstore ?? blockstore;
 
@@ -257,6 +273,7 @@ export async function* sync(
     target,
     source,
     remoteBlockstore,
+    options,
   )) {
     const promises: Await<CID>[] = [];
 
@@ -264,8 +281,10 @@ export async function* sync(
       if (s != null) {
         const cid = bucketDigestToCid(s.getAddressed().digest);
         // has() may return a promise (networked and on-disk blockstores)
-        if (!(await blockstore.has(cid))) {
-          promises.push(blockstore.put(cid, s.getAddressed().bytes));
+        if (!(await blockstore.has(cid, storeOptions(options)))) {
+          promises.push(
+            blockstore.put(cid, s.getAddressed().bytes, storeOptions(options)),
+          );
         }
       }
     }

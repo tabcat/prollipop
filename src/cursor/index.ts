@@ -1,4 +1,9 @@
-import { Blockfetcher, ComparableKey, ProllyTree } from "../interface.js";
+import {
+  AbortOptions,
+  Blockfetcher,
+  ComparableKey,
+  ProllyTree,
+} from "../interface.js";
 import {
   CursorState,
   cloneCursorState,
@@ -34,8 +39,9 @@ export interface Cursor extends CursorState {}
 export const createCursor = (
   blockstore: Blockfetcher,
   tree: ProllyTree,
+  options?: AbortOptions,
 ): Cursor => {
-  const state = createCursorState(blockstore, tree);
+  const state = createCursorState(blockstore, tree, options);
 
   return state;
 };

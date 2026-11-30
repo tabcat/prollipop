@@ -17,6 +17,7 @@
 import { Diff, ExclusiveDiff } from "@tabcat/sorted-sets/difference";
 import { compareKeys, sortBucketDiffs } from "./compare.js";
 import {
+  AbortOptions,
   Blockfetcher,
   Bucket,
   Context,
@@ -92,12 +93,22 @@ const childRefs = (bucket: Bucket, rangeMin: Ref["place"]): Ref[] => {
 /**
  * Loads the bucket a ref points at, validating it against its place.
  */
-const load = async (blockstore: Blockfetcher, ref: Ref): Promise<Bucket> =>
+const load = async (
+  blockstore: Blockfetcher,
+  ref: Ref,
+  options?: AbortOptions,
+): Promise<Bucket> =>
   ref.bucket ??
-  loadBucket(blockstore, ref.digest, ref.context, {
-    prefix: { average: ref.average, level: ref.level },
-    range: [ref.place, ref.maxKey],
-  });
+  loadBucket(
+    blockstore,
+    ref.digest,
+    ref.context,
+    {
+      prefix: { average: ref.average, level: ref.level },
+      range: [ref.place, ref.maxKey],
+    },
+    options,
+  );
 
 const samePlace = (a: Ref, b: Ref): boolean =>
   compareKeys(a.place, b.place) === 0 &&
@@ -113,6 +124,7 @@ async function descend(
   blockstore: Blockfetcher,
   root: Bucket,
   level: number,
+  options?: AbortOptions,
 ): Promise<[Ref[], Bucket[]]> {
   let frontier: Ref[] = [rootRef(root)];
   const passed: Bucket[] = [];
@@ -120,7 +132,7 @@ async function descend(
   while (frontier[0]!.level > level) {
     const next: Ref[] = [];
     for (const ref of frontier) {
-      const bucket = await load(blockstore, ref);
+      const bucket = await load(blockstore, ref, options);
       passed.push(bucket);
       next.push(...childRefs(bucket, ref.place));
     }
@@ -139,19 +151,32 @@ async function descend(
  * @param left
  * @param right
  * @param rightBlockstore - holds the right tree's buckets (defaults to `blockstore`)
+ * @param options - an abort signal, also passed to every blockstore read
  */
 export async function* diff(
   blockstore: Blockfetcher,
   left: ProllyTree,
   right: ProllyTree,
   rightBlockstore?: Blockfetcher,
+  options?: AbortOptions,
 ): AsyncIterable<ProllyTreeDiff> {
+  options?.signal?.throwIfAborted();
   rightBlockstore = rightBlockstore ?? blockstore;
 
   const level = Math.min(left.root.level, right.root.level);
 
-  let [lefts, leftPassed] = await descend(blockstore, left.root, level);
-  let [rights, rightPassed] = await descend(rightBlockstore, right.root, level);
+  let [lefts, leftPassed] = await descend(
+    blockstore,
+    left.root,
+    level,
+    options,
+  );
+  let [rights, rightPassed] = await descend(
+    rightBlockstore,
+    right.root,
+    level,
+    options,
+  );
 
   let buckets: BucketDiff[] = [
     ...leftPassed.map((b): BucketDiff => [b, null]),
@@ -159,6 +184,7 @@ export async function* diff(
   ];
 
   for (let l = level; ; l--) {
+    options?.signal?.throwIfAborted();
     const leftDigests = new Set(lefts.map((r) => toHex(r.digest)));
     const rightDigests = new Set(rights.map((r) => toHex(r.digest)));
 
@@ -171,7 +197,7 @@ export async function* diff(
       rights.map(async (r) => {
         const twin = leftByDigest.get(toHex(r.digest));
         if (twin != null && !samePlace(twin, r)) {
-          await load(rightBlockstore, r);
+          await load(rightBlockstore, r, options);
         }
       }),
     );
@@ -181,14 +207,17 @@ export async function* diff(
       Promise.all(
         lefts
           .filter((r) => !rightDigests.has(toHex(r.digest)))
-          .map(async (r) => ({ ref: r, bucket: await load(blockstore, r) })),
+          .map(async (r) => ({
+            ref: r,
+            bucket: await load(blockstore, r, options),
+          })),
       ),
       Promise.all(
         rights
           .filter((r) => !leftDigests.has(toHex(r.digest)))
           .map(async (r) => ({
             ref: r,
-            bucket: await load(rightBlockstore, r),
+            bucket: await load(rightBlockstore, r, options),
           })),
       ),
     ]);

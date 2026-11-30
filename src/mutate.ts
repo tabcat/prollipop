@@ -38,6 +38,7 @@ import {
 import { BucketDiff, EntryDiff, ProllyTreeDiff } from "./diff.js";
 import { DefaultBucket, DefaultEntry } from "./impls.js";
 import {
+  AbortOptions,
   AwaitIterable,
   Blockfetcher,
   Bucket,
@@ -432,8 +433,9 @@ const cursorSource = (
   blockstore: Blockfetcher,
   tree: ProllyTree,
   level: number,
+  options?: AbortOptions,
 ): LevelSource => {
-  const cursor = createCursor(blockstore, tree);
+  const cursor = createCursor(blockstore, tree, options);
   let located = false;
 
   const current = (): OldBucket => {
@@ -460,7 +462,7 @@ const cursorSource = (
       await nextBucket(cursor, level);
       return current();
     },
-    fork: () => cursorSource(blockstore, tree, level),
+    fork: () => cursorSource(blockstore, tree, level, options),
   };
 };
 
@@ -534,6 +536,7 @@ async function* rebuildLevel(
   average: number,
   level: number,
   reader: UpdateReader,
+  signal?: AbortSignal,
 ): AsyncGenerator<WindowResult, LevelSummary> {
   const isBoundary = memoBoundary(createIsBoundary(average, level));
   const summary: LevelSummary = {
@@ -600,6 +603,7 @@ async function* rebuildLevel(
 
   let first: Update | undefined;
   while ((first = await reader.peek()) != null) {
+    signal?.throwIfAborted();
     let ob = await source.locate(toKey(first));
     const start = ob;
     const olds: Bucket[] = [];
@@ -704,18 +708,23 @@ async function countUntouched(
  * @param blockstore - holds the tree's buckets
  * @param tree
  * @param updates
+ * @param options - an abort signal; when it aborts, mutate rejects without
+ * yielding and the tree is unchanged
  */
 export async function* mutate(
   blockstore: Blockfetcher,
   tree: ProllyTree,
   updates: AwaitIterable<Update[]>,
+  options?: AbortOptions,
 ): AsyncIterable<ProllyTreeDiff> {
+  options?.signal?.throwIfAborted();
+
   // Diffs are held until every bucket has been read and all input has been
   // checked: consumers may delete removed buckets as diffs arrive, and an
   // input error must leave nothing half applied. Input is still read as it
   // arrives, window by window.
   const diffs: ProllyTreeDiff[] = [];
-  const steps = mutateSteps(blockstore, { root: tree.root }, updates);
+  const steps = mutateSteps(blockstore, { root: tree.root }, updates, options);
   let step = await steps.next();
   while (step.done !== true) {
     diffs.push(step.value);
@@ -732,10 +741,11 @@ async function* mutateSteps(
   blockstore: Blockfetcher,
   tree: ProllyTree,
   updates: AwaitIterable<Update[]>,
+  options?: AbortOptions,
 ): AsyncGenerator<ProllyTreeDiff, Bucket> {
   const input = new UpdateReader(ensureSortedKeysIterable(updates));
   try {
-    return yield* mutateLevels(blockstore, tree, input);
+    return yield* mutateLevels(blockstore, tree, input, options);
   } finally {
     await input.close();
   }
@@ -745,6 +755,7 @@ async function* mutateLevels(
   blockstore: Blockfetcher,
   tree: ProllyTree,
   input: UpdateReader,
+  options?: AbortOptions,
 ): AsyncGenerator<ProllyTreeDiff, Bucket> {
   const oldRoot = tree.root;
   const average = oldRoot.average;
@@ -765,12 +776,13 @@ async function* mutateLevels(
   while (newRoot == null) {
     const source =
       level <= rootLevel
-        ? cursorSource(blockstore, tree, level)
+        ? cursorSource(blockstore, tree, level, options)
         : virtualSource(virtual);
 
     // rebuild the level, yielding level 0 window by window
     const levelDiffs: BucketDiff[] = [];
-    const run = rebuildLevel(source, average, level, reader);
+    options?.signal?.throwIfAborted();
+    const run = rebuildLevel(source, average, level, reader, options?.signal);
     let step = await run.next();
     while (step.done !== true) {
       const { removed, added, entryDiffs } = step.value;
@@ -856,7 +868,7 @@ async function* mutateLevels(
         seen.add(d);
         removed.push(node.bucket);
         if (node.bucket.level - 1 > root.level) {
-          below.push(...(await loadChildren(blockstore, node)));
+          below.push(...(await loadChildren(blockstore, node, options)));
         }
       }
       frontier = below;

@@ -2,6 +2,17 @@ import { Blockstore } from "interface-blockstore";
 
 export type Await<T> = Promise<T> | T;
 
+/**
+ * Options for operations that can be cancelled.
+ */
+export interface AbortOptions {
+  /**
+   * When aborted, the operation stops and rejects with the signal's reason.
+   * It is also passed to every blockstore read.
+   */
+  signal?: AbortSignal | undefined;
+}
+
 export type AwaitIterable<T> = Iterable<T> | AsyncIterable<T>;
 
 export type Key = Uint8Array;

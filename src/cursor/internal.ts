@@ -1,5 +1,6 @@
 import { compareBytes, compareKeys } from "../compare.js";
 import {
+  AbortOptions,
   Await,
   Blockfetcher,
   Bucket,
@@ -60,11 +61,13 @@ export interface CursorState {
   currentIndex: number;
   isDone: boolean;
   isLocked: boolean;
+  signal?: AbortSignal | undefined;
 }
 
 export const createCursorState = (
   blockstore: Blockfetcher,
   tree: ProllyTree,
+  options?: AbortOptions,
 ): CursorState => {
   const currentBuckets = [tree.root];
   const currentIndex = Math.min(
@@ -78,6 +81,7 @@ export const createCursorState = (
     currentIndex,
     isDone: currentIndex === -1,
     isLocked: false,
+    signal: options?.signal,
   };
 };
 
@@ -215,6 +219,7 @@ export const moveDown = async (
           isHead: overflows(state) && bucket.getContext().isHead,
         },
         expected,
+        { signal: state.signal },
       );
       state.currentBuckets.push(lowerBucket);
     }

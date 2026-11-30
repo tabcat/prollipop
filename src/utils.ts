@@ -6,6 +6,7 @@ import { decodeBucket, encodeBucket, Expected } from "./codec.js";
 import { compareKeys } from "./compare.js";
 import { DefaultBucket, DefaultEntry } from "./impls.js";
 import {
+  AbortOptions,
   Blockfetcher,
   Bucket,
   ComparableKey,
@@ -98,17 +99,34 @@ export const createEmptyBucket = (average: number): Bucket => {
  * @param expectedPrefix
  * @returns
  */
+/**
+ * Options for a blockstore call, carrying the signal if there is one.
+ */
+export const storeOptions = (
+  options?: AbortOptions,
+): { signal?: AbortSignal } =>
+  options?.signal != null ? { signal: options.signal } : {};
+
 export async function loadBucket(
   blockstore: Blockfetcher,
   digest: Uint8Array,
   context: Context,
   expected?: Expected,
+  options?: AbortOptions,
 ): Promise<Bucket> {
+  options?.signal?.throwIfAborted();
+
   let bytes: Uint8Array;
   try {
     // decodeBucket checks that the bytes match the digest
-    bytes = await blockstore.get(bucketDigestToCid(digest));
+    bytes = await blockstore.get(
+      bucketDigestToCid(digest),
+      storeOptions(options),
+    );
   } catch (e) {
+    if (options?.signal?.aborted === true) {
+      throw options.signal.reason;
+    }
     if (e instanceof Error && e.message === "Not Found") {
       throw new Error(
         `Bucket not found in blockstore: ${bucketDigestToCid(digest)}.`,
@@ -147,6 +165,7 @@ export interface PlacedBucket {
 export async function loadChildren(
   blockstore: Blockfetcher,
   { bucket, rangeMin }: PlacedBucket,
+  options?: AbortOptions,
 ): Promise<PlacedBucket[]> {
   const { isTail, isHead } = bucket.getContext();
   const entries = bucket.entries;
@@ -165,6 +184,7 @@ export async function loadChildren(
           prefix: { average: bucket.average, level: bucket.level - 1 },
           range: [min, entry.key],
         },
+        options,
       );
       return { bucket: child, rangeMin: min };
     }),

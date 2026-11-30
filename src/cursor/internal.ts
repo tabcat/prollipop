@@ -27,9 +27,13 @@ export const preWrite = async (
   const stateClone = cloneCursorState(state);
   state.isLocked = true;
 
-  await writer(stateClone, level);
-
-  Object.assign(state, stateClone);
+  try {
+    await writer(stateClone, level);
+    // the move worked on a clone: a failed move leaves the cursor as it was
+    Object.assign(state, stateClone);
+  } finally {
+    state.isLocked = false;
+  }
 };
 
 const moveToDoneEndOfRoot = (state: CursorState) => {
@@ -197,7 +201,8 @@ export const moveDown = async (
     const { val } = getCurrentEntry(state);
     const bucket = getCurrentBucket(state);
 
-    const cached = previousBuckets?.[bucket.level - 1];
+    // previousBuckets runs from the root down, like currentBuckets
+    const cached = previousBuckets?.[state.currentBuckets.length];
     if (
       cached != null &&
       compareBytes(cached.getAddressed().digest, val) === 0
@@ -245,6 +250,7 @@ export const moveRight = async (
   moveUpWhile: (state: CursorState) => boolean,
   increment: (state: CursorState) => void,
   guide: (entries: Entry[]) => number,
+  atEnd: (state: CursorState) => boolean = overflows,
 ) => {
   const originalLevel = getCurrentLevel(state);
 
@@ -252,8 +258,13 @@ export const moveRight = async (
     moveUp(state, getCurrentLevel(state) + 1);
   }
 
-  if (overflows(state) && getCurrentLevel(state) === getRootLevel(state)) {
+  // done when there is nowhere further right to go on the root: for
+  // nextBucket that is the root's last entry, for skipToKey a key past every
+  // key (being on the root's last entry is not the end if the key is at or
+  // below it)
+  if (atEnd(state) && getCurrentLevel(state) === getRootLevel(state)) {
     state.isDone = true;
+    state.currentIndex = getCurrentBucket(state).entries.length - 1;
     guide = (entries) => entries.length - 1;
   } else {
     increment(state);
@@ -301,11 +312,21 @@ export const skipToKeyAtLevel = async (
     key = entry.key;
   }
 
-  if (level !== getCurrentLevel(state)) {
-    await moveUpOrDown(state, level, guideByKey(key));
+  const guide = guideByKey(key);
+
+  if (level < getCurrentLevel(state)) {
+    // descend along the key's path, not the current entry's: a key past the
+    // current entry would otherwise descend, climb back and descend again
+    // (never backwards: a key before the current entry keeps the index)
+    state.currentIndex = Math.max(
+      state.currentIndex,
+      guide(getCurrentBucket(state).entries),
+    );
+    await moveDown(state, level, guide);
+  } else if (level > getCurrentLevel(state)) {
+    moveUp(state, level, guide);
   }
 
-  const guide = guideByKey(key);
   const keyIsGreatest = (state: CursorState) =>
     compareKeys(
       key,
@@ -322,6 +343,7 @@ export const skipToKeyAtLevel = async (
       state.isDone = keyIsGreatest(state);
     },
     guide,
+    keyIsGreatest,
   );
 };
 

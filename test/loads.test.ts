@@ -136,3 +136,32 @@ describe("diff rejects a child below its lower range bound", () => {
     );
   });
 });
+
+describe("search and range descend once", () => {
+  it("load exactly the key's path from a fresh cursor", async () => {
+    const { search, range } = await import("../src/index.js");
+    const bs = new Counting();
+    const tree = createEmptyTree({ average: 4 });
+    const N = 3000;
+    await apply(bs, tree, [Array.from({ length: N }, (_, i) => entryOf(i, 0))]);
+    const height = tree.root.level;
+    expect(height).toBeGreaterThan(2);
+    for (const k of [N / 2, N - 3, 7]) {
+      bs.gets = 0;
+      for await (const _ of search(bs, tree, [[numberToBytes(k)]]));
+      // the root is in memory: one load per level below it
+      expect(bs.gets, `search ${k}`).toBe(height);
+      bs.gets = 0;
+      const out: number[] = [];
+      for await (const es of range(bs, tree, [
+        numberToBytes(k),
+        numberToBytes(k + 1),
+      ]))
+        for (const e of es)
+          out.push(new DataView(e.key.buffer, e.key.byteOffset).getUint32(0));
+      expect(out).toEqual([k]);
+      // the key's path, then at most the path to the next bucket
+      expect(bs.gets, `range ${k}`).toBeLessThanOrEqual(2 * height);
+    }
+  });
+});

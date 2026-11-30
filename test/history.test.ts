@@ -4,20 +4,33 @@
  * and bucket diffs.
  */
 
-import { decode } from "@ipld/dag-cbor";
+import { decode, encode } from "@ipld/dag-cbor";
+import { sha256 } from "@noble/hashes/sha2.js";
 import { MemoryBlockstore } from "blockstore-core/memory";
 import { describe, expect, it } from "vitest";
 import { compareBytes } from "../src/compare.js";
 import { diff } from "../src/diff.js";
-import { DefaultEntry } from "../src/impls.js";
-import { createEmptyTree, mutate } from "../src/index.js";
+import { DefaultEntry, DefaultProllyTree } from "../src/impls.js";
+import {
+  cloneTree,
+  createEmptyTree,
+  loadTree,
+  merge,
+  mutate,
+} from "../src/index.js";
 import type { Entry, ProllyTree } from "../src/interface.js";
 import { Update } from "../src/mutate.js";
-import { bucketDigestToCid } from "../src/utils.js";
+import { bucketDigestToCid, createBucket } from "../src/utils.js";
 import { referenceBuild, referenceEntryDiff } from "./helpers/reference.js";
 import { numberToBytes } from "./helpers/utils.js";
 
 const hex = (u: Uint8Array) => Buffer.from(u).toString("hex");
+
+// root digests for ids 0..999 with values i % 7, at averages 4 and 32
+const KNOWN_ROOTS: string[] = [
+  "8771ec23aa9a1ac682d5ece1d09deb3277f3288e51d5f3c737f3fa4e474a27bc",
+  "082b36eb30683efa007f1ac009596c9a2142519f9ec391a52b50fa98444f7c41",
+];
 
 const mulberry32 = (seed: number) => () => {
   seed |= 0;
@@ -261,6 +274,186 @@ describe("edge cases", () => {
     expect(hex(tree.root.getAddressed().digest)).toBe(root);
   });
 
+  it("empty updates keep a single-bucket tree", async () => {
+    const { blockstore, tree } = await build(32, [1, 2]);
+    const root = hex(tree.root.getAddressed().digest);
+    expect(await apply(blockstore, tree, [[]])).toEqual({
+      entryDiffs: [],
+      removed: [],
+      added: [],
+    });
+    expect(await apply(blockstore, tree, [])).toEqual({
+      entryDiffs: [],
+      removed: [],
+      added: [],
+    });
+    expect(hex(tree.root.getAddressed().digest)).toBe(root);
+  });
+
+  it("merging identical single-bucket trees changes nothing", async () => {
+    const { blockstore, tree } = await build(32, [1, 2]);
+    const root = hex(tree.root.getAddressed().digest);
+    for await (const _ of merge(blockstore, tree, cloneTree(tree))) {
+      expect.fail("no diffs expected");
+    }
+    expect(hex(tree.root.getAddressed().digest)).toBe(root);
+  });
+
+  it("rejects an invalid stored bucket that a shrink would make the root", async () => {
+    // a valid level-1 root [a -> X, b -> Y] whose untouched child X is bad
+    const blockstore = new MemoryBlockstore();
+    const average = 4;
+    const store = async (bytes: Uint8Array) => {
+      const digest = sha256(bytes);
+      await blockstore.put(bucketDigestToCid(digest), bytes);
+      return digest;
+    };
+    const a = numberToBytes(1);
+    const b = numberToBytes(2);
+    // X claims a key outside its range (MIN_KEY, a]
+    const x = await store(
+      encode({
+        average,
+        level: 0,
+        entries: [[numberToBytes(9), numberToBytes(0)]],
+      }),
+    );
+    const y = await store(
+      encode({ average, level: 0, entries: [[b, numberToBytes(0)]] }),
+    );
+    const rootBytes = encode({
+      average,
+      level: 1,
+      entries: [
+        [a, x],
+        [b, y],
+      ],
+    });
+    await store(rootBytes);
+    const tree = await loadTree(
+      blockstore,
+      bucketDigestToCid(sha256(rootBytes)),
+    );
+
+    await expect(apply(blockstore, tree, [[b]])).rejects.toThrow(TypeError);
+  });
+
+  it("lets consumers delete removed buckets as diffs arrive", async () => {
+    // the pattern usage.test.ts documents: removed buckets may be deleted
+    for (const key of [3, 500, 1000, 1999]) {
+      const ids = Array.from({ length: 2000 }, (_, i) => i);
+      const { blockstore, tree } = await build(4, ids);
+      for await (const d of mutate(blockstore, tree, [[entryOf(key, 9)]])) {
+        for (const [r, a] of d.buckets) {
+          if (r != null)
+            await blockstore.delete(bucketDigestToCid(r.getAddressed().digest));
+          if (a != null) {
+            const { digest, bytes } = a.getAddressed();
+            await blockstore.put(bucketDigestToCid(digest), bytes);
+          }
+        }
+      }
+      expect(await reachable(blockstore, tree)).toEqual(
+        digestsOf(
+          referenceBuild(
+            4,
+            ids.map((i) => entryOf(i, i === key ? 9 : 0)),
+          ),
+        ),
+      );
+    }
+  });
+
+  it("yields nothing and keeps the tree when the input fails part way", async () => {
+    const ids = Array.from({ length: 2000 }, (_, i) => i);
+    const { blockstore, tree } = await build(4, ids);
+    const root = hex(tree.root.getAddressed().digest);
+    let yielded = 0;
+    const run = async (updates: AsyncIterable<Update[]> | Update[][]) => {
+      for await (const _ of mutate(blockstore, tree, updates)) yielded++;
+    };
+    await expect(
+      run([[numberToBytes(10)], [numberToBytes(1500)], [numberToBytes(5)]]),
+    ).rejects.toThrow("keys are unsorted or duplicate.");
+    async function* dies() {
+      yield [numberToBytes(10)];
+      yield [numberToBytes(1500)];
+      throw new Error("source died");
+    }
+    await expect(run(dies())).rejects.toThrow("source died");
+    expect(yielded).toBe(0);
+    expect(hex(tree.root.getAddressed().digest)).toBe(root);
+  });
+
+  it("closes the input when the consumer stops early", async () => {
+    const ids = Array.from({ length: 2000 }, (_, i) => i);
+    const { blockstore, tree } = await build(4, ids);
+    let closed = false;
+    async function* updates() {
+      try {
+        for (let b = 0; b < 20; b++) yield [entryOf(b * 50, 7)];
+      } finally {
+        closed = true;
+      }
+    }
+    for await (const _ of mutate(blockstore, tree, updates())) break;
+    expect(closed).toBe(true);
+  });
+
+  it("rejects updates that are not bytes before writing anything", async () => {
+    const ids = Array.from({ length: 2000 }, (_, i) => i);
+    const { blockstore, tree } = await build(4, ids);
+    let yielded = 0;
+    const bad = { key: numberToBytes(5000), val: "oops" } as unknown as Update;
+    await expect(
+      (async () => {
+        for await (const _ of mutate(blockstore, tree, [[bad]])) yielded++;
+      })(),
+    ).rejects.toThrow("invalid update");
+    expect(yielded).toBe(0);
+  });
+
+  it("reports a new bucket above the old root even if it matches the old root's entry", async () => {
+    // average 3, a one-bucket tree grown below its keys
+    const old = [1055, 1113, 1182, 1187];
+    const ins = [
+      50, 115, 203, 273, 468, 508, 526, 530, 539, 562, 580, 656, 666, 733, 751,
+      802, 825, 854,
+    ];
+    const blockstore = new MemoryBlockstore();
+    const tree = createEmptyTree({ average: 3 });
+    await apply(blockstore, tree, [old.map((i) => entryOf(i, 0))]);
+    const before = referenceBuild(
+      3,
+      old.map((i) => entryOf(i, 0)),
+    );
+    const applied = await apply(blockstore, tree, [
+      ins.map((i) => entryOf(i, 0)),
+    ]);
+    const after = referenceBuild(
+      3,
+      [...ins, ...old].map((i) => entryOf(i, 0)),
+    );
+    const oldSet = digestsOf(before);
+    const newSet = digestsOf(after);
+    expect(new Set(applied.added)).toEqual(
+      new Set([...newSet].filter((d) => !oldSet.has(d))),
+    );
+    expect(await reachable(blockstore, tree)).toEqual(newSet);
+  });
+
+  it("handles many small update batches quickly", async () => {
+    const blockstore = new MemoryBlockstore();
+    const tree = createEmptyTree({ average: 32 });
+    // removes of missing keys: no tree work, only update buffering
+    const batches = Array.from({ length: 100_000 }, (_, i) => [
+      numberToBytes(i),
+    ]);
+    const start = Date.now();
+    await apply(blockstore, tree, batches);
+    expect(Date.now() - start).toBeLessThan(5_000);
+  }, 60_000);
+
   it("builds large trees at average 2 (no level cap)", async () => {
     const ids = Array.from({ length: 5000 }, (_, i) => i);
     const { tree } = await build(2, ids);
@@ -279,6 +472,98 @@ function ref4LastBucketIds(ids: number[]): number[] {
     new DataView(e.key.buffer, e.key.byteOffset, 4).getUint32(0),
   );
 }
+
+describe("diff with separate and untrusted blockstores", () => {
+  it("reads each tree from its own blockstore", async () => {
+    const left = new MemoryBlockstore();
+    const right = new MemoryBlockstore();
+    const l = createEmptyTree({ average: 4 });
+    const r = createEmptyTree({ average: 4 });
+    const le = Array.from({ length: 300 }, (_, i) => entryOf(i, 0));
+    const re = Array.from({ length: 300 }, (_, i) => entryOf(i + 50, i % 2));
+    await apply(left, l, [le]);
+    await apply(right, r, [re]);
+    const entries: [Entry | null, Entry | null][] = [];
+    for await (const d of diff(left, l, r, right)) entries.push(...d.entries);
+    expect(entries.length).toBe(referenceEntryDiff(le, re).length);
+  });
+
+  it("rejects a right tree whose child is outside its key range", async () => {
+    const blockstore = new MemoryBlockstore();
+    const average = 4;
+    const store = async (bytes: Uint8Array) => {
+      const digest = sha256(bytes);
+      await blockstore.put(bucketDigestToCid(digest), bytes);
+      return digest;
+    };
+    const a = numberToBytes(1);
+    const b = numberToBytes(2);
+    const x = await store(
+      encode({
+        average,
+        level: 0,
+        entries: [[numberToBytes(9), numberToBytes(0)]],
+      }),
+    );
+    const y = await store(
+      encode({ average, level: 0, entries: [[b, numberToBytes(0)]] }),
+    );
+    const rootBytes = encode({
+      average,
+      level: 1,
+      entries: [
+        [a, x],
+        [b, y],
+      ],
+    });
+    await store(rootBytes);
+    const bad = await loadTree(
+      blockstore,
+      bucketDigestToCid(sha256(rootBytes)),
+    );
+    const empty = createEmptyTree({ average });
+
+    const drain = async () => {
+      for await (const _ of diff(blockstore, empty, bad)) {
+        // drain
+      }
+    };
+    // X is rejected (it is a one-entry non-head bucket, and out of range)
+    await expect(drain()).rejects.toThrow(TypeError);
+  });
+
+  it("rejects a right tree whose shared buckets are in the wrong places", async () => {
+    // the right root swaps two child digests; both children also exist on the left
+    const blockstore = new MemoryBlockstore();
+    const left = createEmptyTree({ average: 4 });
+    await apply(blockstore, left, [
+      Array.from({ length: 200 }, (_, i) => entryOf(i, 0)),
+    ]);
+    const r = left.root;
+    const entries = r.entries.map((e) => new DefaultEntry(e.key, e.val));
+    const first = entries[0]!.val;
+    entries[0] = new DefaultEntry(entries[0]!.key, entries[1]!.val);
+    entries[1] = new DefaultEntry(entries[1]!.key, first);
+    const badRoot = createBucket(r.average, r.level, entries, {
+      isTail: true,
+      isHead: true,
+    });
+    await blockstore.put(
+      bucketDigestToCid(badRoot.getAddressed().digest),
+      badRoot.getAddressed().bytes,
+    );
+    const drain = async () => {
+      for await (const _ of diff(
+        blockstore,
+        left,
+        new DefaultProllyTree(badRoot),
+      )) {
+        // drain
+      }
+    };
+    await expect(drain()).rejects.toThrow(TypeError);
+  });
+});
 
 describe("diff matches the reference", () => {
   /** Builds a random tree by mutation and returns it with its entries. */
@@ -377,4 +662,217 @@ describe("diff matches the reference", () => {
       }
     }, 120_000);
   }
+});
+
+/*
+ * Small edits on large trees reach the rare paths of mutate: windows next to
+ * untouched buckets, the collapse step, and shrinking by several levels.
+ * (Generators contributed by the test-coverage review.)
+ */
+type Gen = (
+  rnd: () => number,
+  model: Map<number, number>,
+  keySpace: number,
+) => Update[];
+async function runGen(
+  average: number,
+  seed: number,
+  steps: number,
+  keySpace: number,
+  init: number,
+  gen: Gen,
+) {
+  const rnd = mulberry32(seed);
+  const blockstore = new MemoryBlockstore();
+  const tree = createEmptyTree({ average });
+  {
+    const { digest, bytes } = tree.root.getAddressed();
+    await blockstore.put(bucketDigestToCid(digest), bytes);
+  }
+  const model = new Map<number, number>();
+  for (let k = 0; k < keySpace; k++) if (rnd() < init) model.set(k, 0);
+  await apply(blockstore, tree, [sortedModel(model)]);
+  for (let step = 0; step < steps; step++) {
+    const before = sortedModel(model);
+    const beforeRef = referenceBuild(average, before);
+    const updates = gen(rnd, model, keySpace);
+    if (updates.length === 0) continue;
+    let applied: Applied;
+    try {
+      applied = await apply(blockstore, tree, [updates]);
+    } catch (err) {
+      console.log(
+        "FAIL",
+        JSON.stringify({
+          average,
+          seed,
+          step,
+          beforeKeys: before.map((e) =>
+            new DataView(e.key.buffer, e.key.byteOffset, 4).getUint32(0),
+          ),
+          kept: keysOf(model),
+          rootLevel: beforeRef.length - 1,
+        }),
+      );
+      throw err;
+    }
+    const after = sortedModel(model);
+    const afterRef = referenceBuild(average, after);
+    const refRoot = afterRef[afterRef.length - 1]![0]!;
+    const label = `avg ${average} seed ${seed} step ${step}`;
+    expect(hex(tree.root.getAddressed().bytes), label).toBe(
+      hex(refRoot.getAddressed().bytes),
+    );
+    expect(await reachable(blockstore, tree), label).toEqual(
+      digestsOf(afterRef),
+    );
+    const oldSet = digestsOf(beforeRef);
+    const newSet = digestsOf(afterRef);
+    expect(new Set(applied.removed), label).toEqual(
+      new Set([...oldSet].filter((d) => !newSet.has(d))),
+    );
+    expect(new Set(applied.added), label).toEqual(
+      new Set([...newSet].filter((d) => !oldSet.has(d))),
+    );
+    expect(applied.entryDiffs.length, label).toBe(
+      referenceEntryDiff(before, after).length,
+    );
+    if (model.size === 0)
+      for (let k = 0; k < keySpace; k++)
+        if (rnd() < init)
+          (model.set(k, 0), await apply(blockstore, tree, [[entryOf(k, 0)]]));
+  }
+}
+const keysOf = (m: Map<number, number>) => [...m.keys()].sort((a, b) => a - b);
+// delete a random contiguous run of present keys (often a suffix)
+const delRun: Gen = (rnd, m) => {
+  const ks = keysOf(m);
+  if (ks.length === 0) return [];
+  const a = Math.floor(rnd() * ks.length);
+  const len =
+    1 + Math.floor(rnd() * Math.min(ks.length - a, 1 + ks.length * rnd()));
+  const sel = rnd() < 0.5 ? ks.slice(a, a + len) : ks.slice(ks.length - len);
+  sel.forEach((k) => m.delete(k));
+  return sel.map((k) => numberToBytes(k));
+};
+// one or two point edits
+const point: Gen = (rnd, m, ks) => {
+  const out = new Map<number, Update>();
+  const n = 1 + Math.floor(rnd() * 2);
+  for (let i = 0; i < n; i++) {
+    const k = Math.floor(rnd() * ks);
+    if (m.has(k) && rnd() < 0.7) {
+      m.delete(k);
+      out.set(k, numberToBytes(k));
+    } else {
+      m.set(k, 1);
+      out.set(k, entryOf(k, 1));
+    }
+  }
+  return [...out.entries()].sort((a, b) => a[0] - b[0]).map(([, u]) => u);
+};
+// keep only a random small window of keys (shrink height a lot)
+const keepFew: Gen = (rnd, m) => {
+  const ks = keysOf(m);
+  if (ks.length < 3) {
+    const k = 1000 + Math.floor(rnd() * 100);
+    m.set(k, 0);
+    return [entryOf(k, 0)];
+  }
+  const keep = 1 + Math.floor(rnd() * 6);
+  const a = Math.floor(rnd() * (ks.length - keep));
+  const del = ks.filter((_, i) => i < a || i >= a + keep);
+  del.forEach((k) => m.delete(k));
+  return del.map((k) => numberToBytes(k));
+};
+// append a run of new keys past the max (growth at the head)
+const appendRun: Gen = (rnd, m, ks) => {
+  const max = Math.max(-1, ...m.keys());
+  const n = 1 + Math.floor(rnd() * 40);
+  const out: Update[] = [];
+  for (let k = max + 1; k <= max + n && k < ks * 4; k++) {
+    m.set(k, 0);
+    out.push(entryOf(k, 0));
+  }
+  return out;
+};
+const gens: [string, Gen][] = [
+  ["delRun", delRun],
+  ["point", point],
+  ["keepFew", keepFew],
+  ["appendRun", appendRun],
+];
+describe("small-edit histories match the reference build", () => {
+  for (const [name, g] of gens) {
+    for (const average of [2, 3, 4, 8]) {
+      it(`${name} average ${average}`, async () => {
+        for (let seed = 1; seed <= 8; seed++) {
+          await runGen(average, seed * 101 + average, 12, 300, 0.6, g);
+        }
+      }, 300_000);
+    }
+  }
+});
+
+describe("windows around an untouched bucket", () => {
+  it("deleting the tail bucket and editing the head bucket keeps the middle bucket", async () => {
+    const id = (x: Uint8Array) =>
+      new DataView(x.buffer, x.byteOffset, 4).getUint32(0);
+    let checked = 0;
+    for (const average of [2, 3, 4]) {
+      for (let n = 3; n < 40; n++) {
+        const ids = Array.from({ length: n }, (_, i) => i);
+        const ref = referenceBuild(
+          average,
+          ids.map((i) => entryOf(i, 0)),
+        );
+        if (ref.length !== 2 || ref[0]!.length !== 3) continue;
+        const [A, , C] = ref[0]!;
+        const del = A!.entries.map((x) => id(x.key));
+        const edit = id(C!.entries[0]!.key);
+        const blockstore = new MemoryBlockstore();
+        const tree = createEmptyTree({ average });
+        await apply(blockstore, tree, [ids.map((i) => entryOf(i, 0))]);
+        const applied = await apply(blockstore, tree, [
+          [...del.map((k) => numberToBytes(k)), entryOf(edit, 9)],
+        ]);
+        const after = ids
+          .filter((i) => !del.includes(i))
+          .map((i) => entryOf(i, i === edit ? 9 : 0));
+        const afterRef = referenceBuild(average, after);
+        const label = `average ${average} n ${n}`;
+        expect(hex(tree.root.getAddressed().digest), label).toBe(
+          hex(afterRef.at(-1)![0]!.getAddressed().digest),
+        );
+        expect(await reachable(blockstore, tree), label).toEqual(
+          digestsOf(afterRef),
+        );
+        const oldSet = digestsOf(ref);
+        const newSet = digestsOf(afterRef);
+        expect(new Set(applied.added), label).toEqual(
+          new Set([...newSet].filter((d) => !oldSet.has(d))),
+        );
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
+  });
+});
+
+describe("known answers", () => {
+  // pins the format (closing rule, boundary hash, bucket bytes) for 4.0.0
+  it("root digests of fixed trees", () => {
+    const ids = Array.from({ length: 1000 }, (_, i) => i);
+    const roots = [4, 32].map((average) =>
+      hex(
+        referenceBuild(
+          average,
+          ids.map((i) => entryOf(i, i % 7)),
+        )
+          .at(-1)![0]!
+          .getAddressed().digest,
+      ),
+    );
+    expect(roots).toEqual(KNOWN_ROOTS);
+  });
 });

@@ -33,6 +33,12 @@ export const createIsBoundary: CreateIsBoundary = (
   average: number,
   level: number,
 ): IsBoundary => {
+  if (!Number.isInteger(average) || average < 2 || average >= MAX_UINT32) {
+    throw new RangeError(
+      `average must be an integer from 2 to ${MAX_UINT32 - 1}.`,
+    );
+  }
+
   if (!Number.isInteger(level) || level < 0 || level > MAX_LEVEL) {
     throw new RangeError(`level must be an integer from 0 to ${MAX_LEVEL}.`);
   }

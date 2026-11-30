@@ -9,19 +9,22 @@
  * digest also appears on the other side is skipped with its whole subtree;
  * the other buckets are bucket diffs, and their children are compared on the
  * level below. At level 0 the remaining entries are diffed directly.
+ *
+ * Digests are read from the parent entries, so a skipped bucket is never
+ * loaded (skipping itself only looks at digests).
  */
 
 import { Diff, ExclusiveDiff } from "@tabcat/sorted-sets/difference";
-import { compareBuckets } from "./compare.js";
+import { compareKeys, sortBucketDiffs } from "./compare.js";
 import {
   Blockfetcher,
   Bucket,
-  ComparableKey,
+  Context,
   Entry,
   ProllyTree,
 } from "./interface.js";
 import { entryDiff } from "./mutate.js";
-import { loadBucket } from "./utils.js";
+import { PlacedBucket, loadBucket, toHex } from "./utils.js";
 
 export type EntryDiff = Diff<Entry>;
 export type BucketDiff = ExclusiveDiff<Bucket>;
@@ -42,76 +45,90 @@ export const createProllyTreeDiff = (): ProllyTreeDiff => ({
 });
 
 /**
- * A bucket with the last key of the bucket before it, which is what loading
- * its children with validation needs.
+ * A bucket known by the entry pointing at it: its digest and its place in
+ * the tree. Comparing digests needs no load, so only buckets that differ are
+ * ever loaded.
  */
-interface Node {
-  bucket: Bucket;
-  rangeMin: ComparableKey;
+interface Ref {
+  digest: Uint8Array;
+  place: PlacedBucket["rangeMin"];
+  maxKey: Entry["key"] | "MAX_KEY";
+  context: Context;
+  average: number;
+  level: number;
+  bucket?: Bucket;
 }
 
-const hex = (bytes: Uint8Array): string => {
-  let s = "";
-  for (const b of bytes) s += b.toString(16).padStart(2, "0");
-  return s;
-};
+const rootRef = (root: Bucket): Ref => ({
+  digest: root.getAddressed().digest,
+  place: "MIN_KEY",
+  maxKey: "MAX_KEY",
+  context: { isTail: true, isHead: true },
+  average: root.average,
+  level: root.level,
+  bucket: root,
+});
 
 /**
- * Loads the children of a node, validating each against its place.
+ * The buckets a loaded bucket points at.
  */
-async function childrenOf(
-  blockstore: Blockfetcher,
-  { bucket, rangeMin }: Node,
-): Promise<Node[]> {
+const childRefs = (bucket: Bucket, rangeMin: Ref["place"]): Ref[] => {
   const { isTail, isHead } = bucket.getContext();
   const entries = bucket.entries;
 
-  return Promise.all(
-    entries.map(async (entry, i) => {
-      const min = i === 0 ? rangeMin : entries[i - 1]!.key;
-      const child = await loadBucket(
-        blockstore,
-        entry.val,
-        {
-          isTail: isTail && i === 0,
-          isHead: isHead && i === entries.length - 1,
-        },
-        {
-          prefix: { average: bucket.average, level: bucket.level - 1 },
-          range: [min, entry.key],
-        },
-      );
-      return { bucket: child, rangeMin: min };
-    }),
-  );
-}
+  return entries.map((entry, i) => ({
+    digest: entry.val,
+    place: i === 0 ? rangeMin : entries[i - 1]!.key,
+    maxKey: entry.key,
+    context: {
+      isTail: isTail && i === 0,
+      isHead: isHead && i === entries.length - 1,
+    },
+    average: bucket.average,
+    level: bucket.level - 1,
+  }));
+};
 
 /**
- * Descends from the root to `level`, returning the nodes on that level and
- * the buckets passed above it.
+ * Loads the bucket a ref points at, validating it against its place.
+ */
+const load = async (blockstore: Blockfetcher, ref: Ref): Promise<Bucket> =>
+  ref.bucket ??
+  loadBucket(blockstore, ref.digest, ref.context, {
+    prefix: { average: ref.average, level: ref.level },
+    range: [ref.place, ref.maxKey],
+  });
+
+const samePlace = (a: Ref, b: Ref): boolean =>
+  compareKeys(a.place, b.place) === 0 &&
+  compareKeys(a.maxKey, b.maxKey) === 0 &&
+  a.context.isTail === b.context.isTail &&
+  a.context.isHead === b.context.isHead;
+
+/**
+ * Descends from the root to `level`, returning the refs on that level and
+ * the buckets passed above it (all loaded, since they are all diffs).
  */
 async function descend(
   blockstore: Blockfetcher,
   root: Bucket,
   level: number,
-): Promise<[Node[], Bucket[]]> {
-  let frontier: Node[] = [{ bucket: root, rangeMin: "MIN_KEY" }];
+): Promise<[Ref[], Bucket[]]> {
+  let frontier: Ref[] = [rootRef(root)];
   const passed: Bucket[] = [];
 
-  while (frontier[0]!.bucket.level > level) {
-    passed.push(...frontier.map((n) => n.bucket));
-    const next: Node[] = [];
-    for (const node of frontier) {
-      next.push(...(await childrenOf(blockstore, node)));
+  while (frontier[0]!.level > level) {
+    const next: Ref[] = [];
+    for (const ref of frontier) {
+      const bucket = await load(blockstore, ref);
+      passed.push(bucket);
+      next.push(...childRefs(bucket, ref.place));
     }
     frontier = next;
   }
 
   return [frontier, passed];
 }
-
-const sortBucketDiffs = (diffs: BucketDiff[]): BucketDiff[] =>
-  diffs.sort((a, b) => compareBuckets(a[0] ?? a[1]!, b[0] ?? b[1]!));
 
 /**
  * Yields the differences between two trees: entry diffs (in key order) and
@@ -142,29 +159,49 @@ export async function* diff(
   ];
 
   for (let l = level; ; l--) {
-    const leftDigests = new Set(
-      lefts.map((n) => hex(n.bucket.getAddressed().digest)),
-    );
-    const rightDigests = new Set(
-      rights.map((n) => hex(n.bucket.getAddressed().digest)),
+    const leftDigests = new Set(lefts.map((r) => toHex(r.digest)));
+    const rightDigests = new Set(rights.map((r) => toHex(r.digest)));
+
+    // A right bucket whose digest is on the left is shared, but it may sit
+    // in a different place in the right tree. If its place differs, load it
+    // and check it against its own place, so a malformed right tree cannot
+    // pass by reusing left buckets.
+    const leftByDigest = new Map(lefts.map((r) => [toHex(r.digest), r]));
+    await Promise.all(
+      rights.map(async (r) => {
+        const twin = leftByDigest.get(toHex(r.digest));
+        if (twin != null && !samePlace(twin, r)) {
+          await load(rightBlockstore, r);
+        }
+      }),
     );
 
-    const leftOnly = lefts.filter(
-      (n) => !rightDigests.has(hex(n.bucket.getAddressed().digest)),
-    );
-    const rightOnly = rights.filter(
-      (n) => !leftDigests.has(hex(n.bucket.getAddressed().digest)),
-    );
+    // only the buckets whose digest is not on the other side are loaded
+    const [leftOnly, rightOnly] = await Promise.all([
+      Promise.all(
+        lefts
+          .filter((r) => !rightDigests.has(toHex(r.digest)))
+          .map(async (r) => ({ ref: r, bucket: await load(blockstore, r) })),
+      ),
+      Promise.all(
+        rights
+          .filter((r) => !leftDigests.has(toHex(r.digest)))
+          .map(async (r) => ({
+            ref: r,
+            bucket: await load(rightBlockstore, r),
+          })),
+      ),
+    ]);
 
     buckets.push(
-      ...leftOnly.map((n): BucketDiff => [n.bucket, null]),
-      ...rightOnly.map((n): BucketDiff => [null, n.bucket]),
+      ...leftOnly.map(({ bucket }): BucketDiff => [bucket, null]),
+      ...rightOnly.map(({ bucket }): BucketDiff => [null, bucket]),
     );
 
     if (l === 0) {
       const entries = entryDiff(
-        leftOnly.flatMap((n) => n.bucket.entries),
-        rightOnly.flatMap((n) => n.bucket.entries),
+        leftOnly.flatMap(({ bucket }) => bucket.entries),
+        rightOnly.flatMap(({ bucket }) => bucket.entries),
       );
 
       if (entries.length > 0 || buckets.length > 0) {
@@ -178,11 +215,9 @@ export async function* diff(
       buckets = [];
     }
 
-    const [nextLefts, nextRights] = await Promise.all([
-      Promise.all(leftOnly.map((n) => childrenOf(blockstore, n))),
-      Promise.all(rightOnly.map((n) => childrenOf(rightBlockstore, n))),
-    ]);
-    lefts = nextLefts.flat();
-    rights = nextRights.flat();
+    lefts = leftOnly.flatMap(({ ref, bucket }) => childRefs(bucket, ref.place));
+    rights = rightOnly.flatMap(({ ref, bucket }) =>
+      childRefs(bucket, ref.place),
+    );
   }
 }

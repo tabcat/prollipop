@@ -14,6 +14,33 @@ describe("boundary", () => {
       expect(createIsBoundary(average, level)).toBeInstanceOf(Function);
     });
 
+    it("throws for an average outside 2 to 2^32 - 2", () => {
+      for (const bad of [0, 1, 2.5, NaN, MAX_UINT32]) {
+        expect(() => createIsBoundary(bad, level)).toThrow(
+          "average must be an integer from 2 to",
+        );
+      }
+      expect(() => createIsBoundary(MAX_UINT32 - 1, level)).not.toThrow();
+    });
+
+    it("throws for a level outside 0 to 255", () => {
+      for (const bad of [-1, 256, 1.5]) {
+        expect(() => createIsBoundary(average, bad)).toThrow(
+          "level must be an integer from 0 to 255",
+        );
+      }
+      expect(() => createIsBoundary(average, 255)).not.toThrow();
+    });
+
+    it("hashes the level, so boundaries differ by level", () => {
+      const at = (l: number) =>
+        Array.from({ length: 64 }, (_, i) =>
+          createIsBoundary(4, l)(createEntry(i)),
+        ).join();
+      expect(at(0)).not.toBe(at(1));
+      expect(at(1)).not.toBe(at(255));
+    });
+
     describe("isBoundary", () => {
       const isBoundary = createIsBoundary(average, 0);
 

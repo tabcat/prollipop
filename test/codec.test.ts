@@ -297,7 +297,7 @@ describe("codec", () => {
           isTail: true,
           isHead: true,
         }),
-      ).toThrow("invalid bucket.");
+      ).toThrow("invalid bucket");
     });
 
     it("throws when non-root bucket has less than one entries", () => {
@@ -394,7 +394,7 @@ describe("codec", () => {
       const bytes = encode({ average: 1, level: 0, entries: [encodedEntry] });
       expect(() =>
         decodeBucket({ bytes, digest: sha256(bytes) }, context),
-      ).toThrow("invalid bucket.");
+      ).toThrow("invalid bucket");
     });
 
     it("throws when the digest does not match the bytes", () => {
@@ -404,7 +404,7 @@ describe("codec", () => {
           { bytes: addressed.bytes, digest: sha256(noBytes) },
           context,
         ),
-      ).toThrow("bucket digest does not match its bytes.");
+      ).toThrow("bucket bytes do not match digest");
     });
 
     // cbor helpers for hand-built, non-canonical encodings
@@ -432,7 +432,119 @@ describe("codec", () => {
       );
       expect(() =>
         decodeBucket({ bytes, digest: sha256(bytes) }, context),
-      ).toThrow("bucket is not canonically encoded.");
+      ).toThrow("is not canonically encoded.");
+    });
+
+    describe("rejects other non-canonical forms", () => {
+      const context = { isTail: false, isHead: true };
+      const cases: [string, Uint8Array][] = [
+        [
+          "non-minimal level",
+          cat(
+            Uint8Array.of(0xa3),
+            encode("level"),
+            Uint8Array.of(0x18, 0x00),
+            encode("average"),
+            encode(32),
+            encode("entries"),
+            entriesCbor,
+          ),
+        ],
+        [
+          "non-minimal map length",
+          cat(
+            Uint8Array.of(0xb8, 0x03),
+            encode("level"),
+            encode(0),
+            encode("average"),
+            encode(32),
+            encode("entries"),
+            entriesCbor,
+          ),
+        ],
+        [
+          "non-minimal byte string length",
+          cat(
+            Uint8Array.of(0xa3),
+            encode("level"),
+            encode(0),
+            encode("average"),
+            encode(32),
+            encode("entries"),
+            Uint8Array.of(
+              0x81,
+              0x82,
+              0x58,
+              0x04,
+              ...encodedEntry[0],
+              0x44,
+              ...encodedEntry[1],
+            ),
+          ),
+        ],
+        [
+          "indefinite-length entries array",
+          cat(
+            Uint8Array.of(0xa3),
+            encode("level"),
+            encode(0),
+            encode("average"),
+            encode(32),
+            encode("entries"),
+            Uint8Array.of(0x9f),
+            encode(encodedEntry),
+            Uint8Array.of(0xff),
+          ),
+        ],
+        [
+          "half-float average",
+          cat(
+            Uint8Array.of(0xa3),
+            encode("level"),
+            encode(0),
+            encode("average"),
+            Uint8Array.of(0xf9, 0x50, 0x00),
+            encode("entries"),
+            entriesCbor,
+          ),
+        ],
+        [
+          "trailing byte",
+          cat(
+            encode({ average: 32, level: 0, entries: [encodedEntry] }),
+            Uint8Array.of(0),
+          ),
+        ],
+        [
+          "duplicate key",
+          cat(
+            Uint8Array.of(0xa4),
+            encode("level"),
+            encode(0),
+            encode("level"),
+            encode(0),
+            encode("average"),
+            encode(32),
+            encode("entries"),
+            entriesCbor,
+          ),
+        ],
+      ];
+      for (const [name, bytes] of cases) {
+        it(name, () => {
+          expect(() =>
+            decodeBucket({ bytes, digest: sha256(bytes) }, context),
+          ).toThrow();
+        });
+      }
+    });
+
+    it("names the bucket digest when the bytes are not CBOR", () => {
+      const context = { isTail: false, isHead: true };
+      const bytes = Uint8Array.of(0xff, 0xff);
+      expect(() =>
+        decodeBucket({ bytes, digest: sha256(bytes) }, context),
+      ).toThrow(Buffer.from(sha256(bytes)).toString("hex"));
     });
 
     it("throws when map keys are not in canonical order", () => {
@@ -448,7 +560,7 @@ describe("codec", () => {
       );
       expect(() =>
         decodeBucket({ bytes, digest: sha256(bytes) }, context),
-      ).toThrow("bucket is not canonically encoded.");
+      ).toThrow("is not canonically encoded.");
     });
 
     it("returns decoded bucket for a head bucket", () => {
@@ -476,7 +588,7 @@ describe("codec", () => {
       const context = { isTail: true, isHead: true };
 
       expect(() => decodeBucket({ bytes, digest }, context)).toThrow(
-        "invalid bucket.",
+        "invalid bucket",
       );
     });
 

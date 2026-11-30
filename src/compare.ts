@@ -110,3 +110,13 @@ export const compareBuckets = composeComparators(
   compareBoundaries,
   compareBucketDigests,
 );
+
+/**
+ * Sorts bucket diffs ([removed, null] or [null, added]) by `compareBuckets`.
+ *
+ * @param diffs
+ * @returns
+ */
+export const sortBucketDiffs = <T extends [Bucket | null, Bucket | null]>(
+  diffs: T[],
+): T[] => diffs.sort((a, b) => compareBuckets(a[0] ?? a[1]!, b[0] ?? b[1]!));

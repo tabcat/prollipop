@@ -12,27 +12,28 @@
  * The next level's updates are the differences between the windows' old and
  * new bucket entries.
  *
- * Notes, all checked against the reference builder
- * in `test/history.test.ts`:
- * - Buckets without updates are never loaded (they pass through unchanged;
- *   they contribute nothing to diffs or next-level updates).
- * - Without loading every bucket of a level, a level that shrinks to one
- *   untouched bucket is not recognized as the root right away. The next level
- *   up then has a single bucket with a single entry, which is collapsed down
- *   to the bucket it points to.
+ * Buckets without updates are never loaded: they pass through
+ * unchanged, so they contribute nothing to diffs or
+ * next-level updates. To find the root, the new size of a
+ * level is needed only up to 2; untouched buckets are counted by probing the
+ * edges of the gaps between windows.
+ *
+ * Input is streamed: a window is rebuilt as soon as the updates for its
+ * buckets have arrived, and level 0's diffs are yielded window by window.
  */
 
-import { decode, encode } from "@ipld/dag-cbor";
+import { encode } from "@ipld/dag-cbor";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { IsBoundary, closes, createIsBoundary } from "./boundary.js";
 import { ensureSortedKeysIterable } from "./common.js";
-import { compareBuckets, compareBytes, compareKeys } from "./compare.js";
+import { compareBytes, compareKeys, sortBucketDiffs } from "./compare.js";
 import {
   createCursor,
   getBucketKeyRange,
   getCurrentBucket,
   nextBucket,
   resetToKey,
+  skipToKey,
 } from "./cursor/index.js";
 import { BucketDiff, EntryDiff, ProllyTreeDiff } from "./diff.js";
 import { DefaultBucket, DefaultEntry } from "./impls.js";
@@ -47,10 +48,12 @@ import {
   ProllyTree,
 } from "./interface.js";
 import {
-  bucketDigestToCid,
+  PlacedBucket,
   createBucket,
   createEmptyBucket,
   getBucketEntry,
+  loadChildren,
+  toHex,
   toKey,
 } from "./utils.js";
 
@@ -183,20 +186,16 @@ export function chunkEntries(
  * @returns
  */
 export function closedAtEnd(isBoundary: IsBoundary, entries: Entry[]): boolean {
-  if (entries.length === 0) {
+  // whether an entry closes depends only on it and its predecessor, and the
+  // entry before `entries` is a boundary (they follow a close)
+  const last = entries[entries.length - 1];
+  const previous = entries[entries.length - 2];
+
+  if (last == null) {
     return true;
   }
 
-  let previousIsBoundary = true;
-  let lastCloses = false;
-
-  for (const entry of entries) {
-    const entryIsBoundary = isBoundary(entry);
-    lastCloses = closes(entryIsBoundary, previousIsBoundary);
-    previousIsBoundary = entryIsBoundary;
-  }
-
-  return lastCloses;
+  return closes(isBoundary(last), previous == null || isBoundary(previous));
 }
 
 /**
@@ -244,20 +243,36 @@ const diffUpdates = (older: Entry[], newer: Entry[]): Update[] =>
  * The entries one level up for some buckets.
  */
 const upOf = (buckets: Bucket[]): Entry[] =>
-  buckets.map((b) => getBucketEntry(b)!);
+  buckets.map((b) => {
+    const entry = getBucketEntry(b);
+    if (entry == null) {
+      throw new Error(
+        `empty bucket on level ${b.level} has no entry above it.`,
+      );
+    }
+    return entry;
+  });
 
-const hex = (bytes: Uint8Array): string => {
-  let s = "";
-  for (const b of bytes) s += b.toString(16).padStart(2, "0");
-  return s;
+/**
+ * Remembers each entry's boundary decision, so its key is hashed once per level.
+ */
+const memoBoundary = (isBoundary: IsBoundary): IsBoundary => {
+  const seen = new WeakMap<object, boolean>();
+  return (entry) => {
+    let result = seen.get(entry);
+    if (result === undefined) {
+      result = isBoundary(entry);
+      seen.set(entry, result);
+    }
+    return result;
+  };
 };
 
 /**
- * Creates a bucket without validating it. Used for buckets that are not part
- * of either tree: the virtual buckets above the old root, and a single-entry
- * bucket that is about to be collapsed.
+ * Encodes a bucket made by `chunkEntries` from sorted entries. It is valid by
+ * construction, so it is not re-checked.
  */
-const rawBucket = (
+const madeBucket = (
   average: number,
   level: number,
   entries: Entry[],
@@ -279,6 +294,94 @@ const rawBucket = (
 };
 
 /**
+ * Sorted updates read one at a time, as their batches arrive.
+ */
+class UpdateReader {
+  #iterator: AsyncIterator<Update[]> | Iterator<Update[]>;
+  #batch: Update[] = [];
+  #index = 0;
+  #done = false;
+
+  constructor(updates: AwaitIterable<Update[]>) {
+    this.#iterator =
+      Symbol.asyncIterator in updates
+        ? updates[Symbol.asyncIterator]()
+        : updates[Symbol.iterator]();
+  }
+
+  async peek(): Promise<Update | undefined> {
+    while (this.#index >= this.#batch.length && !this.#done) {
+      const result = await this.#iterator.next();
+      if (result.done === true) {
+        this.#done = true;
+      } else {
+        this.#batch = result.value;
+        this.#index = 0;
+      }
+    }
+
+    return this.#batch[this.#index];
+  }
+
+  async take(): Promise<Update> {
+    const update = await this.peek();
+    if (update == null) {
+      throw new Error("no update to take.");
+    }
+    this.#index++;
+    return update;
+  }
+
+  /**
+   * Closes the input, so a source holding resources is released even when
+   * mutate stops early.
+   */
+  async close(): Promise<void> {
+    await this.#iterator.return?.();
+  }
+}
+
+/**
+ * Checks an update's shape: a key, or an entry (key and value), as bytes.
+ * Buckets made from updates are not re-validated, so this is where a value
+ * that is not bytes is caught.
+ */
+const checkUpdate = (update: Update): Update => {
+  const key = update instanceof Uint8Array ? update : update?.key;
+  const ok =
+    key instanceof Uint8Array &&
+    (update instanceof Uint8Array || update.val instanceof Uint8Array);
+  if (!ok) {
+    throw new TypeError("invalid update: key and value must be bytes.");
+  }
+  return update;
+};
+
+/**
+ * Creates a bucket without validating it, for the bucket above the old root,
+ * which is never stored or reported.
+ */
+const virtualBucket = (
+  average: number,
+  level: number,
+  entries: Entry[],
+): Bucket => {
+  const bytes = encode({
+    average,
+    level,
+    entries: entries.map((e) => [e.key, e.val]),
+  });
+
+  return new DefaultBucket(
+    average,
+    level,
+    entries,
+    { bytes, digest: sha256(bytes) },
+    { isTail: true, isHead: true },
+  );
+};
+
+/**
  * An old bucket of the level being rebuilt, with its place in the level.
  */
 interface OldBucket {
@@ -291,6 +394,14 @@ interface OldBucket {
   rangeMin: ComparableKey;
 }
 
+const lastKey = (ob: OldBucket): Key => {
+  const last = ob.bucket.entries.at(-1);
+  if (last == null) {
+    throw new Error(`empty old bucket on level ${ob.bucket.level}.`);
+  }
+  return last.key;
+};
+
 /**
  * The old buckets of one level, loaded on demand.
  */
@@ -300,17 +411,21 @@ interface LevelSource {
    */
   isEmpty: boolean;
   /**
-   * The level is above the old root: its buckets were never stored.
+   * The level is above the old root: its one bucket was never stored.
    */
   virtual: boolean;
   /**
    * The bucket whose key range holds `key` (the head if `key` is above all keys).
    */
-  locate(key: Key): Promise<OldBucket>;
+  locate(key: ComparableKey): Promise<OldBucket>;
   /**
    * The bucket after the last one returned.
    */
   next(): Promise<OldBucket>;
+  /**
+   * A fresh source over the same level, for probing.
+   */
+  fork(): LevelSource;
 }
 
 const cursorSource = (
@@ -319,6 +434,7 @@ const cursorSource = (
   level: number,
 ): LevelSource => {
   const cursor = createCursor(blockstore, tree);
+  let located = false;
 
   const current = (): OldBucket => {
     const bucket = getCurrentBucket(cursor);
@@ -330,244 +446,260 @@ const cursorSource = (
     isEmpty: tree.root.entries.length === 0,
     virtual: false,
     async locate(key) {
-      await resetToKey(cursor, key, level);
+      // windows are located left to right, so after the first one the
+      // cursor only moves right instead of starting from the root again
+      if (located && !cursor.isDone) {
+        await skipToKey(cursor, key, level);
+      } else {
+        await resetToKey(cursor, key, level);
+      }
+      located = true;
       return current();
     },
     async next() {
       await nextBucket(cursor, level);
       return current();
     },
-  };
-};
-
-const virtualSource = (buckets: Bucket[]): LevelSource => {
-  let index = 0;
-
-  const at = (i: number): OldBucket => ({
-    bucket: buckets[i]!,
-    isTail: i === 0,
-    isHead: i === buckets.length - 1,
-    rangeMin: i === 0 ? "MIN_KEY" : toKey(buckets[i - 1]!.entries.at(-1)!),
-  });
-
-  return {
-    isEmpty: buckets.length === 0,
-    virtual: true,
-    async locate(key) {
-      index = buckets.findIndex(
-        (b) => compareBytes(key, b.entries.at(-1)!.key) <= 0,
-      );
-      if (index === -1) index = buckets.length - 1;
-      return at(index);
-    },
-    async next() {
-      index++;
-      return at(index);
-    },
+    fork: () => cursorSource(blockstore, tree, level),
   };
 };
 
 /**
- * A window: consecutive old buckets and the entries replacing them.
+ * A level above the old root: the single bucket holding the entry of the
+ * bucket below it.
  */
-interface Window {
-  start: OldBucket;
-  end: OldBucket;
-  olds: Bucket[];
-  entries: Entry[];
-}
+const virtualSource = (bucket: Bucket | null): LevelSource => {
+  const only = (): OldBucket => {
+    if (bucket == null) {
+      throw new Error("empty virtual level has no buckets.");
+    }
+    return { bucket, isTail: true, isHead: true, rangeMin: "MIN_KEY" };
+  };
 
-interface LevelResult {
+  return {
+    isEmpty: bucket == null,
+    virtual: true,
+    locate: async () => only(),
+    next: async () => {
+      throw new Error("a virtual level has a single bucket.");
+    },
+    fork: () => virtualSource(bucket),
+  };
+};
+
+/**
+ * What rebuilding one window gives.
+ */
+interface WindowResult {
   removed: Bucket[];
   added: Bucket[];
-  next: Update[];
   entryDiffs: EntryDiff[];
+}
+
+/**
+ * Where a window sits in the old level.
+ */
+interface Span {
+  start: OldBucket;
+  end: OldBucket;
+}
+
+/**
+ * What rebuilding a whole level gives besides the per-window results.
+ */
+interface LevelSummary {
+  next: Update[];
   /**
    * Number of new buckets made by the windows.
    */
   rebuilt: number;
   /**
-   * Whether the windows cover the whole level (so `rebuilt` is the level's size).
-   */
-  covered: boolean;
-  /**
-   * The only new bucket, when the level is covered and has one bucket.
+   * The new bucket, when the windows made exactly one.
    */
   single: Bucket | null;
+  spans: Span[];
 }
 
 /**
- * Rebuilds one level.
+ * Rebuilds one level, yielding each window's results
+ * as soon as it is done and returning the level summary.
  *
  * @param source - the old buckets of the level
  * @param average
  * @param level
- * @param updates - sorted by key, unique per key
- * @returns
+ * @param reader - updates for the level, sorted by key, unique per key
  */
-async function rebuildLevel(
+async function* rebuildLevel(
   source: LevelSource,
   average: number,
   level: number,
-  updates: Update[],
-): Promise<LevelResult> {
-  const isBoundary = createIsBoundary(average, level);
-  const windows: Window[] = [];
+  reader: UpdateReader,
+): AsyncGenerator<WindowResult, LevelSummary> {
+  const isBoundary = memoBoundary(createIsBoundary(average, level));
+  const summary: LevelSummary = {
+    next: [],
+    rebuilt: 0,
+    single: null,
+    spans: [],
+  };
+
+  const finish = (
+    span: Span,
+    olds: Bucket[],
+    entries: Entry[],
+  ): WindowResult => {
+    const chunks = chunkEntries(isBoundary, entries);
+    const news = chunks.map((chunk, i) =>
+      madeBucket(average, level, chunk, {
+        isTail: span.start.isTail && i === 0,
+        isHead: span.end.isHead && i === chunks.length - 1,
+      }),
+    );
+
+    const oldDigests = new Set(olds.map((b) => toHex(b.getAddressed().digest)));
+    const newDigests = new Set(news.map((b) => toHex(b.getAddressed().digest)));
+
+    summary.next.push(...diffUpdates(upOf(olds), upOf(news)));
+    summary.rebuilt += news.length;
+    summary.single = summary.rebuilt === 1 ? (news[0] ?? summary.single) : null;
+    summary.spans.push(span);
+
+    return {
+      removed: olds.filter(
+        (b) => !newDigests.has(toHex(b.getAddressed().digest)),
+      ),
+      // above the old root the old bucket was never stored: every new
+      // bucket joins the tree
+      added: source.virtual
+        ? news
+        : news.filter((b) => !oldDigests.has(toHex(b.getAddressed().digest))),
+      entryDiffs:
+        level === 0
+          ? entryDiff(
+              olds.flatMap((b) => b.entries),
+              entries,
+            )
+          : [],
+    };
+  };
 
   if (source.isEmpty) {
-    const start: OldBucket = {
+    const updates: Update[] = [];
+    while ((await reader.peek()) != null) {
+      updates.push(checkUpdate(await reader.take()));
+    }
+    const empty: OldBucket = {
       bucket: createEmptyBucket(average),
       isTail: true,
       isHead: true,
       rangeMin: "MIN_KEY",
     };
-    windows.push({
-      start,
-      end: start,
-      olds: [],
-      entries: applyUpdates(updates, []),
-    });
-  } else {
-    let i = 0;
+    yield finish({ start: empty, end: empty }, [], applyUpdates(updates, []));
+    return summary;
+  }
 
-    while (i < updates.length) {
-      let ob = await source.locate(toKey(updates[i]!));
-      const start = ob;
-      const olds: Bucket[] = [];
-      let entries: Entry[] = [];
+  let first: Update | undefined;
+  while ((first = await reader.peek()) != null) {
+    let ob = await source.locate(toKey(first));
+    const start = ob;
+    const olds: Bucket[] = [];
+    const entries: Entry[] = [];
 
-      while (true) {
-        const last = ob.bucket.entries.at(-1)!;
-        let j = i;
-        while (
-          j < updates.length &&
-          (ob.isHead || compareBytes(toKey(updates[j]!), last.key) <= 0)
-        ) {
-          j++;
-        }
-
-        entries = entries.concat(
-          applyUpdates(updates.slice(i, j), ob.bucket.entries),
-        );
-        i = j;
-        olds.push(ob.bucket);
-
-        if (ob.isHead || closedAtEnd(isBoundary, entries)) {
-          break;
-        }
-
-        ob = await source.next();
+    while (true) {
+      const last = lastKey(ob);
+      const mine: Update[] = [];
+      let u: Update | undefined;
+      while (
+        (u = await reader.peek()) != null &&
+        (ob.isHead || compareBytes(toKey(u), last) <= 0)
+      ) {
+        mine.push(checkUpdate(await reader.take()));
       }
 
-      windows.push({ start, end: ob, olds, entries });
+      entries.push(...applyUpdates(mine, ob.bucket.entries));
+      olds.push(ob.bucket);
+
+      if (ob.isHead || closedAtEnd(isBoundary, entries)) {
+        break;
+      }
+
+      ob = await source.next();
     }
+
+    yield finish({ start, end: ob }, olds, entries);
   }
 
-  const result: LevelResult = {
-    removed: [],
-    added: [],
-    next: [],
-    entryDiffs: [],
-    rebuilt: 0,
-    covered: false,
-    single: null,
-  };
-
-  for (const w of windows) {
-    const chunks = chunkEntries(isBoundary, w.entries);
-    const news = chunks.map((chunk, i) => {
-      const context = {
-        isTail: w.start.isTail && i === 0,
-        isHead: w.end.isHead && i === chunks.length - 1,
-      };
-
-      return context.isTail && context.isHead && level > 0 && chunk.length < 2
-        ? rawBucket(average, level, chunk, context)
-        : createBucket(average, level, chunk, context);
-    });
-
-    const oldDigests = new Set(w.olds.map((b) => hex(b.getAddressed().digest)));
-    const newDigests = new Set(news.map((b) => hex(b.getAddressed().digest)));
-
-    result.removed.push(
-      ...w.olds.filter((b) => !newDigests.has(hex(b.getAddressed().digest))),
-    );
-    result.added.push(
-      ...news.filter((b) => !oldDigests.has(hex(b.getAddressed().digest))),
-    );
-    result.next.push(...diffUpdates(upOf(w.olds), upOf(news)));
-    if (level === 0) {
-      result.entryDiffs.push(
-        ...entryDiff(
-          w.olds.flatMap((b) => b.entries),
-          w.entries,
-        ),
-      );
-    }
-    result.rebuilt += news.length;
-    if (news.length === 1) {
-      result.single = news[0]!;
-    }
-  }
-
-  const first = windows[0];
-  const last = windows[windows.length - 1];
-  result.covered =
-    first != null &&
-    last != null &&
-    first.start.isTail &&
-    last.end.isHead &&
-    windows.every(
-      (w, i) =>
-        i === 0 ||
-        compareKeys(
-          w.start.rangeMin,
-          toKey(windows[i - 1]!.end.bucket.entries.at(-1)!),
-        ) === 0,
-    );
-
-  if (!(result.covered && result.rebuilt === 1)) {
-    result.single = null;
-  }
-
-  return result;
+  return summary;
 }
 
 /**
- * Loads a bucket without validating it against its place in the tree.
+ * Counts the untouched buckets of a level, up to 2, by probing the edges of
+ * the gaps between windows. A gap's size is
+ * told apart as 0, 1 or more by comparing last keys, which strictly increase
+ * along a level. Returns the bucket when
+ * there is exactly one.
  */
-async function loadRaw(
-  blockstore: Blockfetcher,
-  digest: Uint8Array,
-  context: Context,
-): Promise<Bucket> {
-  const bytes = await blockstore.get(bucketDigestToCid(digest));
-
-  if (compareBytes(sha256(bytes), digest) !== 0) {
-    throw new Error("bucket digest does not match its bytes.");
-  }
-
-  const { average, level, entries } = decode(bytes) as {
-    average: number;
-    level: number;
-    entries: [Uint8Array, Uint8Array][];
+async function countUntouched(
+  source: LevelSource,
+  spans: Span[],
+): Promise<{ count: number; only: OldBucket | null }> {
+  let count = 0;
+  let only: OldBucket | null = null;
+  const found = (gap: OldBucket | null) => {
+    if (gap == null) {
+      count += 2;
+    } else {
+      count += 1;
+      only = gap;
+    }
   };
 
-  return new DefaultBucket(
-    average,
-    level,
-    entries.map(([k, v]) => new DefaultEntry(k, v)),
-    { bytes, digest },
-    context,
-  );
+  const first = spans[0];
+  const last = spans[spans.length - 1];
+  if (first == null || last == null) {
+    // no window: on the old root's level that is the root itself; below it
+    // there are more buckets (and no next updates, handled by the caller)
+    const root = await source.fork().locate("MIN_KEY");
+    return root.isTail && root.isHead
+      ? { count: 1, only: root }
+      : { count: 2, only: null };
+  }
+
+  // before the first window: one bucket iff the tail sits right before it
+  if (!first.start.isTail) {
+    const tail = await source.fork().locate("MIN_KEY");
+    found(compareKeys(first.start.rangeMin, lastKey(tail)) === 0 ? tail : null);
+  }
+
+  // between windows: one bucket iff the bucket after a window ends right before the next
+  for (let i = 1; i < spans.length && count < 2; i++) {
+    const before = spans[i - 1]!.end;
+    const after = spans[i]!.start;
+    if (compareKeys(after.rangeMin, lastKey(before)) !== 0) {
+      const probe = source.fork();
+      await probe.locate(lastKey(before));
+      const gap = await probe.next();
+      found(compareKeys(after.rangeMin, lastKey(gap)) === 0 ? gap : null);
+    }
+  }
+
+  // after the last window: one bucket iff the bucket after it is the head
+  if (!last.end.isHead && count < 2) {
+    const probe = source.fork();
+    await probe.locate(lastKey(last.end));
+    const gap = await probe.next();
+    found(gap.isHead ? gap : null);
+  }
+
+  return { count: Math.min(count, 2), only: count === 1 ? only : null };
 }
 
 /**
  * Applies updates to a tree and yields the entry and bucket diffs.
- * The tree's root is set to the new root.
+ * The tree's root is set to the new root after the last diff is yielded.
  *
  * Updates must be sorted by key with at most one update per key, across all
- * the provided arrays.
+ * the provided arrays. They are read as they arrive.
  *
  * @param blockstore - holds the tree's buckets
  * @param tree
@@ -578,125 +710,162 @@ export async function* mutate(
   tree: ProllyTree,
   updates: AwaitIterable<Update[]>,
 ): AsyncIterable<ProllyTreeDiff> {
-  let us: Update[] = [];
-  for await (const batch of ensureSortedKeysIterable(updates)) {
-    us = us.concat(batch);
+  // Diffs are held until every bucket has been read and all input has been
+  // checked: consumers may delete removed buckets as diffs arrive, and an
+  // input error must leave nothing half applied. Input is still read as it
+  // arrives, window by window.
+  const diffs: ProllyTreeDiff[] = [];
+  const steps = mutateSteps(blockstore, { root: tree.root }, updates);
+  let step = await steps.next();
+  while (step.done !== true) {
+    diffs.push(step.value);
+    step = await steps.next();
   }
 
+  yield* diffs;
+
+  // set after yielding, so consumers still see the old root while handling diffs
+  tree.root = step.value;
+}
+
+async function* mutateSteps(
+  blockstore: Blockfetcher,
+  tree: ProllyTree,
+  updates: AwaitIterable<Update[]>,
+): AsyncGenerator<ProllyTreeDiff, Bucket> {
+  const input = new UpdateReader(ensureSortedKeysIterable(updates));
+  try {
+    return yield* mutateLevels(blockstore, tree, input);
+  } finally {
+    await input.close();
+  }
+}
+
+async function* mutateLevels(
+  blockstore: Blockfetcher,
+  tree: ProllyTree,
+  input: UpdateReader,
+): AsyncGenerator<ProllyTreeDiff, Bucket> {
   const oldRoot = tree.root;
   const average = oldRoot.average;
   const rootLevel = oldRoot.level;
+  const oldIsEmpty = oldRoot.entries.length === 0;
 
-  const removed = new Map<string, Bucket>();
-  const added = new Map<string, Bucket>();
-  let entryDiffs: EntryDiff[] = [];
-  let newRoot: Bucket;
-
+  let reader = input;
+  let newRoot: Bucket | null = null;
   let level = 0;
-  // the old buckets of the current level when it is above the old root
-  let virtualBuckets: Bucket[] = [];
+  // the old bucket of the current level when it is above the old root
+  let virtual: Bucket | null = null;
 
-  while (true) {
+  const toDiffs = (removed: Bucket[], added: Bucket[]): BucketDiff[] => [
+    ...removed.map((b): BucketDiff => [b, null]),
+    ...added.map((b): BucketDiff => [null, b]),
+  ];
+
+  while (newRoot == null) {
     const source =
       level <= rootLevel
         ? cursorSource(blockstore, tree, level)
-        : virtualSource(virtualBuckets);
+        : virtualSource(virtual);
 
-    const result = await rebuildLevel(source, average, level, us);
-
-    if (level === 0) {
-      entryDiffs = result.entryDiffs;
+    // rebuild the level, yielding level 0 window by window
+    const levelDiffs: BucketDiff[] = [];
+    const run = rebuildLevel(source, average, level, reader);
+    let step = await run.next();
+    while (step.done !== true) {
+      const { removed, added, entryDiffs } = step.value;
+      const buckets = toDiffs(source.virtual ? [] : removed, added);
+      if (level === 0) {
+        if (oldIsEmpty && added.length > 0) {
+          // the old empty root bucket leaves the tree
+          buckets.push([oldRoot, null]);
+        }
+        if (entryDiffs.length > 0 || buckets.length > 0) {
+          yield { entries: entryDiffs, buckets: sortBucketDiffs(buckets) };
+        }
+      } else {
+        levelDiffs.push(...buckets);
+      }
+      step = await run.next();
     }
-    if (!source.virtual) {
-      for (const b of result.removed)
-        removed.set(hex(b.getAddressed().digest), b);
-    }
-    for (const b of result.added) added.set(hex(b.getAddressed().digest), b);
+    const summary = step.value;
 
-    if (result.covered && result.rebuilt <= 1) {
-      newRoot = result.single ?? createEmptyBucket(average);
-      break;
+    if (levelDiffs.length > 0) {
+      yield { entries: [], buckets: sortBucketDiffs(levelDiffs) };
     }
 
-    if (result.next.length === 0 && level < rootLevel) {
-      // nothing changes above this level
+    if (summary.rebuilt < 2) {
+      const untouched = source.isEmpty
+        ? { count: 0, only: null }
+        : await countUntouched(source, summary.spans);
+
+      if (summary.rebuilt + untouched.count <= 1) {
+        newRoot =
+          summary.rebuilt === 1
+            ? summary.single
+            : (untouched.only?.bucket ?? createEmptyBucket(average));
+        break;
+      }
+    }
+
+    // a level with at most one bucket is the root, so that is tested first
+    if (summary.next.length === 0 && level < rootLevel) {
+      // the next level's entries are unchanged, so is everything above it
       newRoot = oldRoot;
       break;
     }
 
-    // the old buckets of the next level, if it is above the old root
+    // the old bucket of the next level, if it is above the old root
     if (level >= rootLevel) {
-      const oldEntries =
-        level === rootLevel
-          ? oldRoot.entries.length > 0
-            ? [getBucketEntry(oldRoot)!]
-            : []
-          : upOf(virtualBuckets);
-      virtualBuckets = chunkEntries(
-        createIsBoundary(average, level + 1),
-        oldEntries,
-      ).map((chunk, i, chunks) =>
-        rawBucket(average, level + 1, chunk, {
-          isTail: i === 0,
-          isHead: i === chunks.length - 1,
-        }),
-      );
+      const below: Bucket | null = level === rootLevel ? oldRoot : virtual;
+      virtual =
+        below != null && below.entries.length > 0
+          ? virtualBucket(average, level + 1, upOf([below]))
+          : null;
     }
 
-    us = result.next;
+    reader = new UpdateReader([summary.next]);
     level++;
   }
 
-  // a single bucket with a single entry is not a root: collapse to its child
-  while (newRoot.level > 0 && newRoot.entries.length === 1) {
-    const childDigest = newRoot.entries[0]!.val;
-    added.delete(hex(newRoot.getAddressed().digest));
-    newRoot =
-      added.get(hex(childDigest)) ??
-      (await loadRaw(blockstore, childDigest, { isTail: true, isHead: true }));
+  if (newRoot == null) {
+    throw new Error("mutate ended without a root.");
   }
 
-  const context = { isTail: true, isHead: true };
-  newRoot = createBucket(average, newRoot.level, newRoot.entries, context);
+  const root = createBucket(average, newRoot.level, newRoot.entries, {
+    isTail: true,
+    isHead: true,
+  });
+
+  // the tree became empty: the empty root bucket joins it
+  const removed: Bucket[] = [];
+  const added: Bucket[] = [];
+  if (root.entries.length === 0 && !oldIsEmpty) {
+    added.push(root);
+  }
 
   // old levels above the new root are gone
-  if (newRoot.level < rootLevel) {
-    let frontier: Bucket[] = [oldRoot];
-    while (frontier.length > 0 && frontier[0]!.level > newRoot.level) {
-      const below: Bucket[] = [];
-      for (const b of frontier) {
-        removed.set(hex(b.getAddressed().digest), b);
-        if (b.level - 1 > newRoot.level) {
-          for (const e of b.entries) {
-            below.push(await loadRaw(blockstore, e.val, context));
-          }
+  if (root.level < rootLevel) {
+    const seen = new Set<string>();
+    let frontier: PlacedBucket[] = [{ bucket: oldRoot, rangeMin: "MIN_KEY" }];
+    while (frontier.length > 0) {
+      const below: PlacedBucket[] = [];
+      for (const node of frontier) {
+        const d = toHex(node.bucket.getAddressed().digest);
+        if (seen.has(d)) continue;
+        seen.add(d);
+        removed.push(node.bucket);
+        if (node.bucket.level - 1 > root.level) {
+          below.push(...(await loadChildren(blockstore, node)));
         }
       }
       frontier = below;
     }
   }
 
-  for (const [d, b] of added) {
-    if (b.level > newRoot.level) added.delete(d);
+  if (removed.length > 0 || added.length > 0) {
+    yield { entries: [], buckets: sortBucketDiffs(toDiffs(removed, added)) };
   }
 
-  // the empty root bucket is not made by any window
-  if (newRoot.entries.length === 0 && oldRoot.entries.length > 0) {
-    added.set(hex(newRoot.getAddressed().digest), newRoot);
-  }
-  if (oldRoot.entries.length === 0 && newRoot.entries.length > 0) {
-    removed.set(hex(oldRoot.getAddressed().digest), oldRoot);
-  }
-
-  const buckets: BucketDiff[] = [
-    ...[...removed.values()].map((b): BucketDiff => [b, null]),
-    ...[...added.values()].map((b): BucketDiff => [null, b]),
-  ].sort((a, b) => compareBuckets(a[0] ?? a[1]!, b[0] ?? b[1]!));
-
-  if (entryDiffs.length > 0 || buckets.length > 0) {
-    yield { entries: entryDiffs, buckets };
-  }
-
-  // set after yielding, so consumers still see the old root while handling diffs
-  tree.root = newRoot;
+  return root;
 }

@@ -8,6 +8,7 @@ import { DefaultBucket, DefaultEntry } from "./impls.js";
 import {
   Blockfetcher,
   Bucket,
+  ComparableKey,
   Context,
   Entry,
   KeyLike,
@@ -105,13 +106,19 @@ export async function loadBucket(
 ): Promise<Bucket> {
   let bytes: Uint8Array;
   try {
-    // expect the blockstore to check the digest
+    // decodeBucket checks that the bytes match the digest
     bytes = await blockstore.get(bucketDigestToCid(digest));
   } catch (e) {
     if (e instanceof Error && e.message === "Not Found") {
-      throw new Error("Bucket not found in blockstore.", { cause: e });
+      throw new Error(
+        `Bucket not found in blockstore: ${bucketDigestToCid(digest)}.`,
+        { cause: e },
+      );
     } else {
-      throw new Error("Unable to fetch bucket from blockstore.", { cause: e });
+      throw new Error(
+        `Unable to fetch bucket from blockstore: ${bucketDigestToCid(digest)}.`,
+        { cause: e },
+      );
     }
   }
 
@@ -119,3 +126,56 @@ export async function loadBucket(
 
   return bucket;
 }
+
+/**
+ * A bucket with the last key of the bucket before it on its level
+ * ("MIN_KEY" for a level's first bucket), which validating its children needs.
+ */
+export interface PlacedBucket {
+  bucket: Bucket;
+  rangeMin: ComparableKey;
+}
+
+/**
+ * Loads the children of a bucket, validating each against its place in the
+ * tree (average, level, key range and context).
+ *
+ * @param blockstore
+ * @param parent
+ * @returns
+ */
+export async function loadChildren(
+  blockstore: Blockfetcher,
+  { bucket, rangeMin }: PlacedBucket,
+): Promise<PlacedBucket[]> {
+  const { isTail, isHead } = bucket.getContext();
+  const entries = bucket.entries;
+
+  return Promise.all(
+    entries.map(async (entry, i) => {
+      const min = i === 0 ? rangeMin : entries[i - 1]!.key;
+      const child = await loadBucket(
+        blockstore,
+        entry.val,
+        {
+          isTail: isTail && i === 0,
+          isHead: isHead && i === entries.length - 1,
+        },
+        {
+          prefix: { average: bucket.average, level: bucket.level - 1 },
+          range: [min, entry.key],
+        },
+      );
+      return { bucket: child, rangeMin: min };
+    }),
+  );
+}
+
+/**
+ * Lower-case hex of bytes, for keying buckets by digest.
+ */
+export const toHex = (bytes: Uint8Array): string => {
+  let s = "";
+  for (const b of bytes) s += b.toString(16).padStart(2, "0");
+  return s;
+};

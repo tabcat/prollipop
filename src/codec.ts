@@ -14,6 +14,7 @@
 
 import { decode, encode } from "@ipld/dag-cbor";
 import { sha256 } from "@noble/hashes/sha2.js";
+import { toString } from "uint8arrays/to-string";
 import { IsBoundary, closes, createIsBoundary } from "./boundary.js";
 import { compareBytes, compareKeys } from "./compare.js";
 import { MAX_LEVEL, MAX_UINT32 } from "./constants.js";
@@ -271,6 +272,49 @@ export function encodeBucket(
 }
 
 /**
+ * The canonical CBOR head of an unsigned integer (major type 0).
+ */
+const cborUint = (n: number): number[] => {
+  if (n < 24) return [n];
+  if (n < 2 ** 8) return [24, n];
+  if (n < 2 ** 16) return [25, n >>> 8, n & 0xff];
+  return [26, (n >>> 24) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff];
+};
+
+const textHead = (s: string): number[] => [
+  0x60 + s.length,
+  ...Array.from(s, (c) => c.charCodeAt(0)),
+];
+
+const LEVEL_KEY = textHead("level");
+const AVERAGE_KEY = textHead("average");
+const ENTRIES_KEY = textHead("entries");
+
+/**
+ * Whether bytes start with the canonical DAG-CBOR header of a bucket:
+ * a 3-entry map with keys in length-first order and minimal integers.
+ */
+const isCanonicalHeader = (
+  bytes: Uint8Array,
+  level: number,
+  average: number,
+): boolean => {
+  const header = [
+    0xa3,
+    ...LEVEL_KEY,
+    ...cborUint(level),
+    ...AVERAGE_KEY,
+    ...cborUint(average),
+    ...ENTRIES_KEY,
+  ];
+  if (bytes.length < header.length) return false;
+  for (let i = 0; i < header.length; i++) {
+    if (bytes[i] !== header[i]) return false;
+  }
+  return true;
+};
+
+/**
  * Decodes a bucket and validates bucket shape and entries length based on context.
  * Optionally compares prefix to an expected prefix and entries to an expected range.
  *
@@ -284,21 +328,33 @@ export function decodeBucket(
   context: Context,
   expected?: Expected,
 ): Bucket {
+  const name = (): string => toString(addressed.digest, "base16");
+
   if (compareBytes(sha256(addressed.bytes), addressed.digest) !== 0) {
-    throw new TypeError("bucket digest does not match its bytes.");
+    throw new TypeError(`bucket bytes do not match digest ${name()}.`);
   }
 
-  const decoded = decode(addressed.bytes);
+  let decoded: unknown;
+  try {
+    decoded = decode(addressed.bytes);
+  } catch (e) {
+    throw new TypeError(`bucket ${name()} is not valid DAG-CBOR.`, {
+      cause: e,
+    });
+  }
 
   if (!isBucket(decoded)) {
-    throw new TypeError("invalid bucket.");
+    throw new TypeError(`invalid bucket ${name()}.`);
   }
 
   // DAG-CBOR decoders accept some non-canonical forms (floats for integers,
   // map keys out of order), which would give one bucket two digests.
-  // Only the canonical encoding is accepted.
-  if (compareBytes(encode(decoded), addressed.bytes) !== 0) {
-    throw new TypeError("bucket is not canonically encoded.");
+  // The strict decoder already rejects non-minimal integers and lengths,
+  // indefinite lengths and duplicate keys, and entries are later required to
+  // be two byte strings each, so only the map header can differ from the
+  // canonical encoding.
+  if (!isCanonicalHeader(addressed.bytes, decoded.level, decoded.average)) {
+    throw new TypeError(`bucket ${name()} is not canonically encoded.`);
   }
 
   if (expected?.prefix != null) {

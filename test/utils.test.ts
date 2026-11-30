@@ -163,7 +163,7 @@ describe("utils", () => {
           isTail: true,
           isHead: true,
         }),
-      ).rejects.toThrow("Bucket not found in blockstore.");
+      ).rejects.toThrow("Bucket not found in blockstore");
     });
   });
 });

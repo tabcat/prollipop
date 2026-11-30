@@ -23,6 +23,12 @@ mods:
 <!-- - (number, uint8array) tuples for keys -->
 - right-side backbone
 - key-defined boundaries instead of rolling-hash
+- closing rule: a boundary closes its bucket only if the previous key is not a boundary, so every bucket but a level's last has at least two entries and every tree has a root
+- canonical buckets: decoding rejects any bytes that are not the canonical DAG-CBOR encoding of the bucket
+
+`mutate` and `diff` are tested against an independent reference builder on
+random histories: the same entries give the same tree whatever the history,
+bucket bytes are canonical, and diffs are exact.
 
 ## Install
 

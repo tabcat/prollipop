@@ -11,3 +11,8 @@ export const createIsBoundary = vi.fn((_: number, level: number) => {
     );
   };
 });
+
+export const closes = (
+  entryIsBoundary: boolean,
+  previousIsBoundary: boolean,
+): boolean => entryIsBoundary && !previousIsBoundary;

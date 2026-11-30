@@ -10,10 +10,10 @@ import {
   isBucket,
   isEncodedEntry,
   isEntry,
+  validateEntries,
   validateEntriesLength,
-  validateEntryRelation,
 } from "../src/codec.js";
-import { MAX_TREE_LEVEL } from "../src/constants.js";
+import { MAX_LEVEL } from "../src/constants.js";
 import { DefaultBucket } from "../src/impls.js";
 import { Entry } from "../src/interface.js";
 import {
@@ -78,54 +78,79 @@ describe("codec", () => {
     });
   });
 
-  describe("validateEntryRelation", () => {
-    describe("last entry", () => {
-      it("returns when isBoundary on last entry", () => {
-        expect(() =>
-          validateEntryRelation(entry, undefined, false, () => true),
-        ).not.toThrow();
-      });
+  describe("validateEntries", () => {
+    // boundary predicate by key: keys listed here are boundaries
+    const boundaries = (...ids: number[]) => {
+      const set = new Set(ids.map((i) => createKey(i).join(",")));
+      return (e: Pick<Entry, "key">) => set.has(e.key.join(","));
+    };
+    const es = (...ids: number[]) => ids.map((i) => createEntry(i));
 
-      it("returns when isHead on last entry", () => {
-        expect(() =>
-          validateEntryRelation(entry, undefined, true, () => false),
-        ).not.toThrow();
-      });
-
-      it("throws when !isHead && !isBoundary(entry) on last entry", () => {
-        expect(() =>
-          validateEntryRelation(entry, undefined, false, () => false),
-        ).toThrow("Last entry must be a boundary unless inside a head bucket.");
-      });
-
-      it("throws when range[1] !== entry on last entry", () => {
-        expect(() =>
-          validateEntryRelation(entry, undefined, false, () => true, [
-            "MIN_KEY",
-            "MIN_KEY",
-          ]),
-        ).toThrow("Last entry must equal max key range.");
-      });
+    it("accepts a bucket whose last entry closes it", () => {
+      // 1 is a boundary after the non-boundary 0, so it closes
+      expect(() =>
+        validateEntries(es(0, 1), false, boundaries(1)),
+      ).not.toThrow();
     });
 
-    describe("non-last entry", () => {
-      it("returns when compareEntries(entry, next) < 0 and !isBoundary", () => {
-        expect(() =>
-          validateEntryRelation(entry, createEntry(1), false, () => false),
-        ).not.toThrow();
-      });
+    it("accepts a head bucket whose last entry does not close it", () => {
+      expect(() => validateEntries(es(0, 1), true, boundaries())).not.toThrow();
+    });
 
-      it("throws when compareEntries(entry, next) >= 0", () => {
-        expect(() =>
-          validateEntryRelation(entry, entry, false, () => false),
-        ).toThrow("Entries must be sorted and non-duplicative.");
-      });
+    it("lets the first entry be a boundary (it never closes)", () => {
+      expect(() =>
+        validateEntries(es(0, 1, 2), false, boundaries(0, 2)),
+      ).not.toThrow();
+    });
 
-      it("throws when isBoundary on non-last entry", () => {
-        expect(() =>
-          validateEntryRelation(entry, createEntry(1), false, () => true),
-        ).toThrow("Only the last entry of a bucket can be a boundary.");
-      });
+    it("throws when a non-head bucket has a single entry", () => {
+      // the first entry of a bucket can never close it
+      expect(() => validateEntries(es(0), false, boundaries(0))).toThrow(
+        "Last entry must close the bucket unless inside a head bucket.",
+      );
+    });
+
+    it("throws when the last entry does not close a non-head bucket", () => {
+      expect(() => validateEntries(es(0, 1), false, boundaries())).toThrow(
+        "Last entry must close the bucket unless inside a head bucket.",
+      );
+    });
+
+    it("throws when a boundary after a boundary is treated as closing", () => {
+      // 1 and 2 are consecutive boundaries: 1 closes, 2 does not
+      expect(() =>
+        validateEntries(es(0, 1, 2), false, boundaries(1, 2)),
+      ).toThrow("Only the last entry of a bucket can close it.");
+    });
+
+    it("throws when a middle entry closes the bucket", () => {
+      expect(() =>
+        validateEntries(es(0, 1, 2, 3), true, boundaries(1)),
+      ).toThrow("Only the last entry of a bucket can close it.");
+    });
+
+    it("throws when entries are unsorted or duplicate", () => {
+      expect(() => validateEntries(es(0, 0), true, boundaries())).toThrow(
+        "Entries must be sorted and non-duplicative.",
+      );
+      expect(() => validateEntries(es(1, 0), true, boundaries())).toThrow(
+        "Entries must be sorted and non-duplicative.",
+      );
+    });
+
+    it("throws when range[1] !== last entry", () => {
+      expect(() =>
+        validateEntries(es(0, 1), false, boundaries(1), ["MIN_KEY", "MIN_KEY"]),
+      ).toThrow("Last entry must equal max key range.");
+    });
+
+    it("throws when an entry is not above range[0]", () => {
+      expect(() =>
+        validateEntries(es(0, 1), true, boundaries(), [
+          createKey(0),
+          createKey(1),
+        ]),
+      ).toThrow("Entry must be greater than min key range.");
     });
   });
 
@@ -149,8 +174,15 @@ describe("codec", () => {
 
   describe("encodeEntries", () => {
     it("returns encoded entries for a non-head bucket", () => {
-      const encodedEntries = encodeEntries(entries, false, () => true);
-      expect(encodedEntries).toEqual([createEncodedEntry(0)]);
+      const encodedEntries = encodeEntries(
+        [createEntry(0), createEntry(1)],
+        false,
+        (e) => e.key[3] === 1,
+      );
+      expect(encodedEntries).toEqual([
+        createEncodedEntry(0),
+        createEncodedEntry(1),
+      ]);
     });
 
     it("returns encoded entries for a head bucket", () => {
@@ -173,11 +205,13 @@ describe("codec", () => {
 
   describe("decodeEntries", () => {
     it("returns decoded entries for a non-head bucket", () => {
-      const decodedEntries = decodeEntries(encodedEntries, false, () => true, [
-        "MIN_KEY",
-        key,
-      ]);
-      expect(decodedEntries).toEqual(entries);
+      const decodedEntries = decodeEntries(
+        [createEncodedEntry(0), createEncodedEntry(1)],
+        false,
+        (e) => e.key[3] === 1,
+        ["MIN_KEY", createKey(1)],
+      );
+      expect(decodedEntries).toEqual([createEntry(0), createEntry(1)]);
     });
 
     it("returns decoded entries for a head bucket", () => {
@@ -216,16 +250,21 @@ describe("codec", () => {
   describe("encodeBucket", () => {
     it("returns encoded bucket for a bucket", () => {
       const average = 2;
-      const encodedBucket = encodeBucket(
-        2,
+      const [first, id] = createBoundaryEntry(average, -1, 0);
+      const [last] = createBoundaryEntry(average, level, id + 1);
+      const addressed = encodeBucket(2, level, [first, last], {
+        isTail: false,
+        isHead: false,
+      });
+      const bytes = encode({
+        average: 2,
         level,
-        [createBoundaryEntry(average, level, 0)[0]],
-        {
-          isTail: false,
-          isHead: false,
-        },
-      );
-      expect(encodedBucket).toEqual(encodedBucket);
+        entries: [
+          [first.key, first.val],
+          [last.key, last.val],
+        ],
+      });
+      expect(addressed).toEqual({ bytes, digest: sha256(bytes) });
     });
 
     it("returns encoded bucket for a head bucket", () => {
@@ -254,15 +293,10 @@ describe("codec", () => {
 
     it("throws when level > MAX_LEVEL", () => {
       expect(() =>
-        encodeBucket(
-          average,
-          MAX_TREE_LEVEL + 1,
-          [createEntry(1), createEntry(2)],
-          {
-            isTail: true,
-            isHead: true,
-          },
-        ),
+        encodeBucket(average, MAX_LEVEL + 1, [createEntry(1), createEntry(2)], {
+          isTail: true,
+          isHead: true,
+        }),
       ).toThrow("invalid bucket.");
     });
 
@@ -328,8 +362,9 @@ describe("codec", () => {
     it("returns decoded bucket for a bucket", () => {
       const average = 2;
       const context = { isTail: false, isHead: false };
-      const boundary = createBoundaryEntry(average, level, 0)[0];
-      const addressed = encodeBucket(2, level, [boundary], context);
+      const [first, id] = createBoundaryEntry(average, -1, 0);
+      const [boundary] = createBoundaryEntry(average, level, id + 1);
+      const addressed = encodeBucket(2, level, [first, boundary], context);
       const decodedBucket = decodeBucket(addressed, context, {
         prefix: {
           average: 2,
@@ -338,8 +373,82 @@ describe("codec", () => {
         range: ["MIN_KEY", boundary.key],
       });
       expect(decodedBucket).toEqual(
-        new DefaultBucket(2, level, [boundary], addressed, context),
+        new DefaultBucket(2, level, [first, boundary], addressed, context),
       );
+    });
+
+    it("accepts level 255 and average 2", () => {
+      const context = { isTail: true, isHead: true };
+      const bytes = encode({
+        average: 2,
+        level: 255,
+        entries: [encodedEntry, createEncodedEntry(1)],
+      });
+      expect(() =>
+        decodeBucket({ bytes, digest: sha256(bytes) }, context),
+      ).not.toThrow();
+    });
+
+    it("throws when average < 2", () => {
+      const context = { isTail: true, isHead: true };
+      const bytes = encode({ average: 1, level: 0, entries: [encodedEntry] });
+      expect(() =>
+        decodeBucket({ bytes, digest: sha256(bytes) }, context),
+      ).toThrow("invalid bucket.");
+    });
+
+    it("throws when the digest does not match the bytes", () => {
+      const context = { isTail: false, isHead: true };
+      expect(() =>
+        decodeBucket(
+          { bytes: addressed.bytes, digest: sha256(noBytes) },
+          context,
+        ),
+      ).toThrow("bucket digest does not match its bytes.");
+    });
+
+    // cbor helpers for hand-built, non-canonical encodings
+    const cat = (...parts: Uint8Array[]) => {
+      const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+      let o = 0;
+      for (const p of parts) {
+        out.set(p, o);
+        o += p.length;
+      }
+      return out;
+    };
+    const entriesCbor = encode([encodedEntry]);
+
+    it("throws when average is encoded as a float", () => {
+      const context = { isTail: false, isHead: true };
+      const bytes = cat(
+        Uint8Array.of(0xa3),
+        encode("level"),
+        encode(0),
+        encode("average"),
+        Uint8Array.of(0xfb, 0x40, 0x40, 0, 0, 0, 0, 0, 0),
+        encode("entries"),
+        entriesCbor,
+      );
+      expect(() =>
+        decodeBucket({ bytes, digest: sha256(bytes) }, context),
+      ).toThrow("bucket is not canonically encoded.");
+    });
+
+    it("throws when map keys are not in canonical order", () => {
+      const context = { isTail: false, isHead: true };
+      const bytes = cat(
+        Uint8Array.of(0xa3),
+        encode("average"),
+        encode(32),
+        encode("level"),
+        encode(0),
+        encode("entries"),
+        entriesCbor,
+      );
+      expect(() =>
+        decodeBucket({ bytes, digest: sha256(bytes) }, context),
+      ).toThrow("bucket is not canonically encoded.");
     });
 
     it("returns decoded bucket for a head bucket", () => {
@@ -359,7 +468,7 @@ describe("codec", () => {
     it("throws when level > MAX_LEVEL", () => {
       const bytes = encode({
         average,
-        level: MAX_TREE_LEVEL + 1,
+        level: MAX_LEVEL + 1,
         entries: [createEntry(1), createEntry(2)],
       });
       const digest = sha256(bytes);

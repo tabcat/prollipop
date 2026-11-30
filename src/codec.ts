@@ -6,15 +6,17 @@
  *
  * Properties that must be satisfied:
  * - Bucket shape is valid.
+ * - Bucket bytes are the canonical DAG-CBOR encoding and match the digest.
  * - Bucket entries have minimum length 0/1/2 for root (level 0)/non-root/root (level > 0), respectively.
  * - Entries are valid, sorted and non-duplicative.
+ * - Only the last entry closes the bucket (closing rule), and it must unless the bucket is a head.
  */
 
 import { decode, encode } from "@ipld/dag-cbor";
 import { sha256 } from "@noble/hashes/sha2.js";
-import { IsBoundary, createIsBoundary } from "./boundary.js";
+import { IsBoundary, closes, createIsBoundary } from "./boundary.js";
 import { compareBytes, compareKeys } from "./compare.js";
-import { MAX_TREE_LEVEL, MAX_UINT32 } from "./constants.js";
+import { MAX_LEVEL, MAX_UINT32 } from "./constants.js";
 import { DefaultBucket, DefaultEntry } from "./impls.js";
 import type {
   Addressed,
@@ -49,59 +51,69 @@ export const isBucket = (b: any): b is EncodedBucket =>
   b !== null &&
   Object.keys(b).length === 3 &&
   Number.isInteger(b.average) &&
-  b.average > 1 &&
+  b.average >= 2 &&
   b.average < MAX_UINT32 &&
   Number.isInteger(b.level) &&
   b.level >= 0 &&
-  b.level <= MAX_TREE_LEVEL &&
+  b.level <= MAX_LEVEL &&
   Array.isArray(b.entries); // check that entries are valid later
 
 /**
- * Throws if the relation between the entry and the next entry is invalid.
+ * Throws unless the entries form a valid bucket.
  *
- * Ensures that entry is less than next by key sort.
- * Ensures that entry is only a boundary if it is the last entry in the bucket.
- * Optionally ensures that entry is within the range.
+ * Checks that entries are sorted and non-duplicative, that no entry but the
+ * last closes the bucket (closing rule), and that the last entry closes it
+ * unless the bucket is a head. The entry before the bucket is always a
+ * boundary (the previous bucket ends on a close, or this is a level's first
+ * bucket), so the first entry never closes and the check is local to the
+ * bucket. Optionally ensures that entries are within the range.
  *
- * @param entry
- * @param next
+ * @param entries
  * @param isHead
  * @param isBoundary
  * @param range
  */
-export const validateEntryRelation = (
-  entry: Entry,
-  next: Entry | undefined,
+export const validateEntries = (
+  entries: Entry[],
   isHead: boolean,
   isBoundary: IsBoundary,
   range?: KeyRange,
 ): void => {
-  if (next == null) {
-    // entry is last entry of bucket
+  let previousIsBoundary = true;
 
-    if (!isHead && !isBoundary(entry)) {
-      throw new TypeError(
-        "Last entry must be a boundary unless inside a head bucket.",
-      );
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]!;
+    const entryIsBoundary = isBoundary(entry);
+    const entryCloses = closes(entryIsBoundary, previousIsBoundary);
+    const next = entries[i + 1];
+
+    if (next == null) {
+      // entry is last entry of bucket
+
+      if (!isHead && !entryCloses) {
+        throw new TypeError(
+          "Last entry must close the bucket unless inside a head bucket.",
+        );
+      }
+
+      if (range != null && compareKeys(entry.key, range[1]) !== 0) {
+        throw new TypeError("Last entry must equal max key range.");
+      }
+    } else {
+      if (compareBytes(entry.key, next.key) >= 0) {
+        throw new TypeError("Entries must be sorted and non-duplicative.");
+      }
+
+      if (entryCloses) {
+        throw new TypeError("Only the last entry of a bucket can close it.");
+      }
     }
 
-    if (range != null && compareKeys(entry.key, range[1]) !== 0) {
-      throw new TypeError("Last entry must equal max key range.");
-    }
-  } else {
-    // entry is not last entry of bucket
-
-    if (compareBytes(entry.key, next.key) >= 0) {
-      throw new TypeError("Entries must be sorted and non-duplicative.");
+    if (range != null && compareKeys(entry.key, range[0]) <= 0) {
+      throw new TypeError("Entry must be greater than min key range.");
     }
 
-    if (isBoundary(entry)) {
-      throw new TypeError("Only the last entry of a bucket can be a boundary.");
-    }
-  }
-
-  if (range != null && compareKeys(entry.key, range[0]) <= 0) {
-    throw new TypeError("Entry must be greater than min key range.");
+    previousIsBoundary = entryIsBoundary;
   }
 };
 
@@ -159,26 +171,15 @@ export function encodeEntries(
   isBoundary: IsBoundary,
   range?: KeyRange,
 ): EncodedEntry[] {
-  const encodedEntries: EncodedEntry[] = new Array(entries.length);
-
-  let i = entries.length;
-  while (i > 0) {
-    i--;
-
-    const entry = entries[i]!;
-
+  for (const entry of entries) {
     if (!isEntry(entry)) {
       throw new TypeError("invalid entry.");
     }
-
-    const next = entries[i + 1];
-
-    validateEntryRelation(entry, next, isHead, isBoundary, range);
-
-    encodedEntries[i] = [entry.key, entry.val];
   }
 
-  return encodedEntries;
+  validateEntries(entries, isHead, isBoundary, range);
+
+  return entries.map((entry) => [entry.key, entry.val]);
 }
 
 /**
@@ -196,24 +197,15 @@ export function decodeEntries(
   isBoundary: IsBoundary,
   range?: KeyRange,
 ): Entry[] {
-  const entries: Entry[] = new Array(encodedEntries.length);
-
-  let i = encodedEntries.length;
-  while (i > 0) {
-    i--;
-
-    const encodedEntry = encodedEntries[i];
-
+  const entries = encodedEntries.map((encodedEntry) => {
     if (!isEncodedEntry(encodedEntry)) {
       throw new TypeError("invalid encoded entry.");
     }
 
-    const entry = new DefaultEntry(...encodedEntry);
+    return new DefaultEntry(...encodedEntry);
+  });
 
-    validateEntryRelation(entry, entries[i + 1], isHead, isBoundary, range);
-
-    entries[i] = entry;
-  }
+  validateEntries(entries, isHead, isBoundary, range);
 
   return entries;
 }
@@ -247,6 +239,10 @@ export function encodeBucket(
 
   if (expected?.prefix != null) {
     validatePrefixExpected({ average, level }, expected.prefix);
+  }
+
+  if (!isBucket({ average, level, entries: [] })) {
+    throw new TypeError("invalid bucket.");
   }
 
   const encodedEntries = encodeEntries(
@@ -288,14 +284,21 @@ export function decodeBucket(
   context: Context,
   expected?: Expected,
 ): Bucket {
+  if (compareBytes(sha256(addressed.bytes), addressed.digest) !== 0) {
+    throw new TypeError("bucket digest does not match its bytes.");
+  }
+
   const decoded = decode(addressed.bytes);
 
   if (!isBucket(decoded)) {
     throw new TypeError("invalid bucket.");
   }
 
-  if (decoded.level > MAX_TREE_LEVEL) {
-    throw new Error("bucket level exceeds maximum allowed level.");
+  // DAG-CBOR decoders accept some non-canonical forms (floats for integers,
+  // map keys out of order), which would give one bucket two digests.
+  // Only the canonical encoding is accepted.
+  if (compareBytes(encode(decoded), addressed.bytes) !== 0) {
+    throw new TypeError("bucket is not canonically encoded.");
   }
 
   if (expected?.prefix != null) {

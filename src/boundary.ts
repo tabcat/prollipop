@@ -5,7 +5,7 @@
  */
 
 import { sha256 } from "@noble/hashes/sha2.js";
-import { MAX_UINT32 } from "./constants.js";
+import { MAX_LEVEL, MAX_UINT32 } from "./constants.js";
 import type { Entry } from "./interface.js";
 
 export interface CreateIsBoundary {
@@ -18,10 +18,12 @@ export interface IsBoundary {
 /**
  * Returns a function that determines if an entry is a boundary.
  *
- * Expects average to be a positive integer between 1 and 2^32 - 1;
+ * Expects average to be an integer between 2 and 2^32 - 2;
  * more realistically around 30 as it represents the desired number of keys per bucket.
  * The average is used to calculate the limit as MAX_UINT32 / average.
  * The boundary is determined by hashing the level and key and then checking if the first four bytes fall below the limit.
+ *
+ * Whether a boundary closes its bucket is decided by the closing rule (see `closes`).
  *
  * @param average
  * @param level
@@ -31,6 +33,10 @@ export const createIsBoundary: CreateIsBoundary = (
   average: number,
   level: number,
 ): IsBoundary => {
+  if (!Number.isInteger(level) || level < 0 || level > MAX_LEVEL) {
+    throw new RangeError(`level must be an integer from 0 to ${MAX_LEVEL}.`);
+  }
+
   const limit = Number(MAX_UINT32 / average);
 
   return ({ key }: Pick<Entry, "key">) => {
@@ -48,3 +54,21 @@ export const createIsBoundary: CreateIsBoundary = (
     );
   };
 };
+
+/**
+ * The closing rule: an entry closes its bucket iff it is a boundary and the
+ * previous entry on its level is not. The slot before a level's first entry
+ * counts as a boundary, so a level's first entry never closes.
+ *
+ * Whether an entry closes depends only on its own key and its predecessor's,
+ * so an insert or delete changes at most two close decisions on a level, and
+ * every bucket but a level's last has at least two entries (so building a
+ * tree always terminates).
+ *
+ * @param entryIsBoundary - isBoundary(entry)
+ * @param previousIsBoundary - isBoundary(previous entry), or true at the start of a level
+ */
+export const closes = (
+  entryIsBoundary: boolean,
+  previousIsBoundary: boolean,
+): boolean => entryIsBoundary && !previousIsBoundary;

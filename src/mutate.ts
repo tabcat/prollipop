@@ -15,7 +15,7 @@ import {
   compareLevels,
   composeComparators,
 } from "./compare.js";
-import { MAX_TREE_LEVEL } from "./constants.js";
+import { MAX_LEVEL } from "./constants.js";
 import {
   Cursor,
   createCursor,
@@ -512,7 +512,7 @@ export async function* mutate(
   const cursor = createCursor(blockstore, tree);
   const { average } = getCurrentBucket(cursor);
 
-  while (state.newRoot == null && level < MAX_TREE_LEVEL) {
+  while (state.newRoot == null && level <= MAX_LEVEL) {
     yield* rebuildLevel(cursor, updts, state, average, level);
 
     updts.current = updts.next;

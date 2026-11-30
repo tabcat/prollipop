@@ -1,33 +1,32 @@
 import { describe, expect, it, vi } from "vitest";
-import { IsBoundary } from "../src/boundary.js";
-import { createSharedAwaitIterable } from "../src/common.js";
-import { createCursor } from "../src/cursor/index.js";
-import { EntryDiff, ProllyTreeDiff } from "../src/diff.js";
 import { cloneTree } from "../src/index.js";
 import { Entry } from "../src/interface.js";
 import {
-  State,
-  Updts,
   applyUpdate,
-  collectUpdates,
-  createGetUpdatee,
-  getUserUpdateKey,
+  applyUpdates,
+  chunkEntries,
+  closedAtEnd,
+  entryDiff,
   mutate,
-  rebuildLevel,
-  segmentEntries,
 } from "../src/mutate.js";
-import { loadBucket, toKey } from "../src/utils.js";
+import { toKey } from "../src/utils.js";
 import {
-  average,
   blockstore,
   emptyBucket,
   emptyTree,
   key,
 } from "./helpers/constants.js";
 import { oddTree, oddTreeEntries, oddTreeState } from "./helpers/odd-tree.js";
-import { bytesToNumber, createEntry, numberToBytes } from "./helpers/utils.js";
+import { createEntry, numberToBytes } from "./helpers/utils.js";
 
 vi.mock("../src/boundary.js");
+
+const hex = (u: Uint8Array) => Buffer.from(u).toString("hex");
+const ids = (es: Entry[]) =>
+  es.map((e) => new DataView(e.key.buffer, e.key.byteOffset, 4).getUint32(0));
+// the mocked boundary: odd keys are boundaries on level 0
+const isOdd = (e: Pick<Entry, "key">) =>
+  new DataView(e.key.buffer, e.key.byteOffset, 4).getUint32(0) % 2 === 1;
 
 describe("mutate", () => {
   describe("applyUpdate", () => {
@@ -94,558 +93,120 @@ describe("mutate", () => {
     });
   });
 
-  describe("getUserUpdateKey", () => {
-    it("returns a key from updts.user", async () => {
-      const updates = createSharedAwaitIterable([[key]]);
-
-      const level = 0;
-      const updts: Updts = {
-        current: [],
-        user: updates,
-        next: [],
-      };
-
-      const currentKey = await getUserUpdateKey(updts, level);
-
-      expect(currentKey).to.deep.equal(key);
-      expect(updts.current.length).to.equal(1);
-    });
-
-    it("returns null if updts.user is empty", async () => {
-      const level = 0;
-      const updts: Updts = {
-        current: [],
-        user: [],
-        next: [],
-      };
-      const currentKey = await getUserUpdateKey(updts, level);
-
-      expect(currentKey).to.equal(null);
-    });
-
-    it("returns null if level > 0", async () => {
-      const updates = createSharedAwaitIterable([[key]]);
-
-      const level = 1;
-      const updts: Updts = {
-        current: [],
-        user: updates,
-        next: [],
-      };
-
-      const currentKey = await getUserUpdateKey(updts, level);
-
-      expect(currentKey).to.equal(null);
-      expect(updts.current.length).to.equal(0);
-    });
-  });
-
-  describe("getUpdatee", () => {
-    // const average = 2;
-
-    // const [entry1, id1] = createBoundaryEntry(average, 0, 0);
-    // const [entry2, id2] = createBoundaryEntry(average, 0, id1 + 1);
-    // const [entry3] = createBoundaryEntry(average, 0, id2 + 1);
-
-    // const bucket1 = createBucket(average, 0, [entry1], {
-    //   isHead: true,
-    //   isTail: false,
-    // });
-    // const bucket2 = createBucket(average, 0, [entry2], {
-    //   isHead: false,
-    //   isTail: false,
-    // });
-    // const bucket3 = createBucket(average, 0, [entry3], {
-    //   isHead: false,
-    //   isTail: true,
-    // });
-    // const rootBucket = createBucket(
-    //   average,
-    //   0,
-    //   [
-    //     getBucketEntry(bucket1)!,
-    //     getBucketEntry(bucket2)!,
-    //     getBucketEntry(bucket3)!,
-    //   ],
-    //   {
-    //     isHead: true,
-    //     isTail: false,
-    //   },
-    // );
-
-    it("returns next bucket if leftovers is not empty", async () => {
-      const cursor = createCursor(blockstore, oddTree);
-      cursor.currentBuckets = [oddTreeState[0]![0]!, oddTreeState[1]![0]!];
-      const getUpdatee = createGetUpdatee(average, 0, cursor);
-      const updatee = await getUpdatee(key, true);
-
-      expect(updatee).to.deep.equal(oddTreeState[1]![1]!);
-    });
-
-    it("returns next key if level has not changed", async () => {
-      const cursor = createCursor(blockstore, oddTree);
-      cursor.currentBuckets = [oddTreeState[0]![0]!, oddTreeState[1]![0]!];
-      const getUpdatee = createGetUpdatee(average, 0, cursor);
-      const updatee = await getUpdatee(numberToBytes(4), false);
-
-      expect(updatee).to.deep.equal(oddTreeState[1]![2]!);
-    });
-
-    it("returns jump to key if level has changed", async () => {
-      const cursor = createCursor(blockstore, oddTree);
-      cursor.currentBuckets = [oddTreeState[0]![0]!, oddTreeState[1]![0]!];
-      const getUpdatee = createGetUpdatee(average, 1, cursor);
-      const updatee = await getUpdatee(key, false);
-
-      expect(updatee).to.deep.equal(oddTreeState[0]![0]!);
-    });
-
-    it("returns empty bucket on level if leftovers is empty and level > root level", async () => {
-      const cursor = createCursor(blockstore, oddTree);
-      const getUpdatee = createGetUpdatee(average, 2, cursor);
-
-      const updatee = await getUpdatee(key, false);
-
-      expect(updatee).to.not.equal(null);
-
-      const context = updatee!.getContext();
-
-      expect(context.isTail).to.be.true;
-      expect(context.isHead).to.be.true;
-    });
-  });
-
-  describe("collectUpdates", () => {
-    const entries = [0, 1, 2, 3].map((n) => createEntry(n));
-
-    it("does not collect updates if last of updts.current = boundary", async () => {
-      const boundary = entries[0]!;
-      const updts: Updts = {
-        current: entries.slice(0, 1),
-        user: [entries.slice(1)],
-        next: [],
-      };
-
-      await collectUpdates(boundary, updts, false);
-
-      expect(updts.current).to.deep.equal(entries.slice(0, 1));
-    });
-
-    it("does not collect updates if last of updts.current > boundary", async () => {
-      const boundary = entries[0]!;
-      const updts: Updts = {
-        current: entries.slice(0, 2),
-        user: [entries.slice(2)],
-        next: [],
-      };
-
-      await collectUpdates(boundary, updts, false);
-
-      expect(updts.current).to.deep.equal(entries.slice(0, 2));
-    });
-
-    it("collects updates until last of updts.current = boundary", async () => {
-      const boundary = entries[1]!;
-      const updts: Updts = {
-        current: entries.slice(0, 1),
-        user: entries.slice(1).map((e) => [e]),
-        next: [],
-      };
-
-      await collectUpdates(boundary, updts, false);
-
-      expect(updts.current).to.deep.equal(entries.slice(0, 2));
-    });
-
-    it("collects updates until last of updts.current > boundary", async () => {
-      const boundary = entries[1]!;
-      const updts: Updts = {
-        current: entries.slice(0, 1),
-        user: entries.slice(2).map((e) => [e]),
-        next: [],
-      };
-
-      await collectUpdates(boundary, updts, false);
-
-      expect(updts.current).to.deep.equal(
-        entries.filter(
-          (e) => bytesToNumber(e.key) !== 1 && bytesToNumber(e.key) !== 3,
-        ),
+  describe("applyUpdates", () => {
+    it("merges sorted updates into sorted entries", () => {
+      const entries = [createEntry(1), createEntry(3), createEntry(5)];
+      const result = applyUpdates(
+        [createEntry(0), numberToBytes(3), createEntry(5, 9), createEntry(6)],
+        entries,
       );
+      expect(result).toEqual([
+        createEntry(0),
+        createEntry(1),
+        createEntry(5, 9),
+        createEntry(6),
+      ]);
     });
 
-    it("collects all updates if isHead", async () => {
-      const boundary = entries[0]!;
-      const updts: Updts = {
-        current: [entries[0]!],
-        user: entries.slice(1).map((e) => [e]),
-        next: [],
-      };
-
-      await collectUpdates(boundary, updts, true);
-
-      expect(updts.current).to.deep.equal(entries);
-    });
-  });
-
-  describe("segmentEntries", () => {
-    const isBoundary: IsBoundary = (e) => bytesToNumber(e.key) % 2 === 1;
-
-    describe("basic operations", () => {
-      it("returns original segment and empty diff when no changes needed", () => {
-        const currentEntries = [createEntry(0), createEntry(1)];
-        const [entrySegments, diffSegments, leftovers] = segmentEntries(
-          currentEntries,
-          [],
-          [],
-          [],
-          isBoundary,
-        );
-
-        expect(entrySegments).to.deep.equal([currentEntries]); // Same reference
-        expect(diffSegments).to.deep.equal([[]]);
-        expect(leftovers).to.deep.equal(false);
-      });
-
-      it("processes lastEntries and lasDiffs correctly", () => {
-        const lastEntries = [createEntry(0)];
-        const lastDiffs: EntryDiff[] = [[null, createEntry(0)]];
-
-        const [entrySegments, diffSegments, leftovers] = segmentEntries(
-          [createEntry(1)],
-          lastEntries,
-          lastDiffs,
-          [],
-          isBoundary,
-        );
-
-        expect(entrySegments).to.deep.equal([[createEntry(0), createEntry(1)]]);
-        expect(diffSegments).to.deep.equal([lastDiffs]);
-        expect(leftovers).to.deep.equal(false);
-      });
-    });
-
-    describe("updates", () => {
-      it("handles add updates", () => {
-        const currentEntries = [createEntry(1)];
-        const updates = [createEntry(0)];
-
-        const [entrySegments, diffSegments, leftovers] = segmentEntries(
-          currentEntries,
-          [],
-          [],
-          updates,
-          isBoundary,
-        );
-
-        expect(entrySegments).to.deep.equal([[createEntry(0), createEntry(1)]]);
-        expect(diffSegments).to.deep.equal([[[null, createEntry(0)]]]);
-        expect(leftovers).to.equal(false);
-      });
-
-      it("handles remove updates", () => {
-        const currentEntries = [createEntry(0), createEntry(1)];
-        const updates = [toKey(currentEntries[0]!)];
-
-        const [entrySegments, diffSegments, leftovers] = segmentEntries(
-          currentEntries,
-          [],
-          [],
-          updates,
-          isBoundary,
-        );
-
-        expect(entrySegments).to.deep.equal([[createEntry(1)]]);
-        expect(diffSegments).to.deep.equal([[[currentEntries[0], null]]]);
-        expect(leftovers).to.equal(false);
-      });
-
-      it("handles strict remove updates", () => {
-        const currentEntries = [createEntry(0), createEntry(1)];
-        const updates = [{ ...currentEntries[0]!, strict: true }];
-
-        const [entrySegments, diffSegments, leftovers] = segmentEntries(
-          currentEntries,
-          [],
-          [],
-          updates,
-          isBoundary,
-        );
-
-        expect(entrySegments).to.deep.equal([[createEntry(1)]]);
-        expect(diffSegments).to.deep.equal([[[currentEntries[0], null]]]);
-        expect(leftovers).to.equal(false);
-      });
-    });
-
-    // Boundary handling tests
-    describe("boundary handling", () => {
-      it("splits bucket at boundaries", () => {
-        const currentEntries = [createEntry(0), createEntry(2), createEntry(3)];
-        const updates = [createEntry(1)];
-
-        const [entrySegments, diffSegments, leftovers] = segmentEntries(
-          currentEntries,
-          [],
-          [],
-          updates,
-          isBoundary,
-        );
-
-        expect(entrySegments).to.deep.equal([
-          [createEntry(0), createEntry(1)],
-          [createEntry(2), createEntry(3)],
-        ]);
-        expect(diffSegments).to.deep.equal([[[null, createEntry(1)]], []]);
-        expect(leftovers).to.equal(false);
-      });
-    });
-
-    describe("edge cases", () => {
-      it("handles empty bucket", () => {
-        const currentEntries: Entry[] = [];
-        const [entrySegments, diffSegments, leftovers] = segmentEntries(
-          currentEntries,
-          [],
-          [],
-          [],
-          isBoundary,
-        );
-
-        expect(entrySegments).to.deep.equal([[]]);
-        expect(diffSegments).to.deep.equal([[]]);
-        expect(leftovers).to.equal(true);
-      });
-
-      it("handles complete removal of entries", () => {
-        const currentEntries = [createEntry(0), createEntry(1)];
-        const updates = currentEntries.map(toKey);
-
-        const [entrySegments, diffSegments, leftovers] = segmentEntries(
-          currentEntries,
-          [],
-          [],
-          updates,
-          isBoundary,
-        );
-
-        expect(entrySegments).to.deep.equal([[]]);
-        expect(diffSegments).to.deep.equal([
-          [
-            [currentEntries[0], null],
-            [currentEntries[1], null],
-          ],
-        ]);
-        expect(leftovers).to.equal(true);
-      });
+    it("applies strict removes only when the value matches", () => {
+      const entries = [createEntry(1, 1), createEntry(2, 2)];
+      const result = applyUpdates(
+        [
+          { ...createEntry(1, 0), strict: true },
+          { ...createEntry(2, 2), strict: true },
+        ],
+        entries,
+      );
+      expect(result).toEqual([createEntry(1, 1)]);
     });
   });
 
-  describe("rebuildLevel", () => {
-    it("sets state.newRoot to current root and returns if no updates", async () => {
-      const cursor = createCursor(blockstore, oddTree);
-      const updts: Updts = {
-        current: [],
-        user: [],
-        next: [],
-      };
-      const state: State = {
-        newRoot: null,
-        removedBuckets: [],
-      };
-      const level = 0;
-
-      for await (const _ of rebuildLevel(
-        cursor,
-        updts,
-        state,
-        average,
-        level,
-      )) {
-        expect.fail();
-      }
-
-      expect(state.newRoot).to.equal(oddTree.root);
+  describe("chunkEntries", () => {
+    it("closes on a boundary after a non-boundary", () => {
+      const chunks = chunkEntries(
+        isOdd,
+        [0, 1, 2, 3, 4].map((i) => createEntry(i)),
+      );
+      expect(chunks.map(ids)).toEqual([[0, 1], [2, 3], [4]]);
     });
 
-    it("rebuilds a single bucket level into a multi-bucket level", async () => {
-      const cursor = createCursor(blockstore, emptyTree);
-      const updts: Updts = {
-        current: oddTreeEntries.slice(),
-        user: [],
-        next: [],
-      };
-      const state: State = {
-        newRoot: null,
-        removedBuckets: [],
-      };
-      const level = 0;
-
-      const expected: ProllyTreeDiff[] = [
-        {
-          entries: oddTreeEntries.map((e) => [null, e]),
-          buckets: [
-            [emptyBucket, null],
-            [
-              null,
-              await loadBucket(
-                blockstore,
-                oddTree.root.entries[0]!.val,
-                {
-                  isTail: true,
-                  isHead: false,
-                },
-                {
-                  range: ["MIN_KEY", oddTree.root.entries[0]!.key],
-                },
-              ),
-            ],
-            [
-              null,
-              await loadBucket(
-                blockstore,
-                oddTree.root.entries[1]!.val,
-                {
-                  isTail: false,
-                  isHead: false,
-                },
-                {
-                  range: [
-                    oddTree.root.entries[0]!.key,
-                    oddTree.root.entries[1]!.key,
-                  ],
-                },
-              ),
-            ],
-            [
-              null,
-              await loadBucket(
-                blockstore,
-                oddTree.root.entries[2]!.val,
-                {
-                  isTail: true,
-                  isHead: true,
-                },
-                {
-                  range: [
-                    oddTree.root.entries[1]!.key,
-                    oddTree.root.entries[2]!.key,
-                  ],
-                },
-              ),
-            ],
-          ],
-        },
-      ];
-
-      let count = 0;
-      for await (const { entries, buckets } of rebuildLevel(
-        cursor,
-        updts,
-        state,
-        average,
-        level,
-      )) {
-        expect(entries).to.deep.equal(expected[count]?.entries);
-        expect(buckets).to.deep.equal(expected[count]?.buckets);
-        count++;
-      }
-
-      expect(state.newRoot).to.equal(null);
-      expect(state.removedBuckets).to.deep.equal([]);
-      expect(updts.next).to.deep.equal(oddTree.root.entries);
+    it("never closes on a level's first entry", () => {
+      const chunks = chunkEntries(
+        isOdd,
+        [1, 2, 3].map((i) => createEntry(i)),
+      );
+      expect(chunks.map(ids)).toEqual([[1, 2, 3]]);
     });
 
-    it("rebuilds a multi-bucket level into a single bucket level", async () => {
-      const cursor = createCursor(blockstore, oddTree);
-      const updts: Updts = {
-        current: oddTreeEntries.map(toKey),
-        user: [],
-        next: [],
-      };
-      const state: State = {
-        newRoot: null,
-        removedBuckets: [],
-      };
-      const level = 0;
+    it("only the first of consecutive boundaries closes", () => {
+      const chunks = chunkEntries(
+        isOdd,
+        [0, 1, 3, 5, 6, 7].map((i) => createEntry(i)),
+      );
+      expect(chunks.map(ids)).toEqual([
+        [0, 1],
+        [3, 5, 6, 7],
+      ]);
+    });
 
-      const expected: ProllyTreeDiff[] = [
-        {
-          entries: oddTreeEntries.map((e) => [e, null]),
-          buckets: [
-            [null, emptyBucket],
-            [
-              await loadBucket(
-                blockstore,
-                oddTree.root.entries[0]!.val,
-                {
-                  isTail: true,
-                  isHead: false,
-                },
-                {
-                  range: ["MIN_KEY", oddTree.root.entries[0]!.key],
-                },
-              ),
-              null,
-            ],
-            [
-              await loadBucket(
-                blockstore,
-                oddTree.root.entries[1]!.val,
-                {
-                  isTail: false,
-                  isHead: false,
-                },
-                {
-                  range: [
-                    oddTree.root.entries[0]!.key,
-                    oddTree.root.entries[1]!.key,
-                  ],
-                },
-              ),
-              null,
-            ],
-            [
-              await loadBucket(
-                blockstore,
-                oddTree.root.entries[2]!.val,
-                {
-                  isTail: true,
-                  isHead: true,
-                },
-                {
-                  range: [
-                    oddTree.root.entries[1]!.key,
-                    oddTree.root.entries[2]!.key,
-                  ],
-                },
-              ),
-              null,
-            ],
-            [oddTree.root, null],
-          ],
-        },
-      ];
+    it("returns no chunks for no entries", () => {
+      expect(chunkEntries(isOdd, [])).toEqual([]);
+    });
+  });
 
-      let count = 0;
-      for await (const { entries, buckets } of rebuildLevel(
-        cursor,
-        updts,
-        state,
-        average,
-        level,
-      )) {
-        expect(entries).to.deep.equal(expected[count]?.entries);
-        expect(buckets).to.deep.equal(expected[count]?.buckets);
-        count++;
-      }
+  describe("closedAtEnd", () => {
+    it("is true for no entries", () => {
+      expect(closedAtEnd(isOdd, [])).toBe(true);
+    });
 
-      expect(state.newRoot).to.deep.equal(emptyTree.root);
-      expect(state.removedBuckets).to.deep.equal([]);
+    it("is true when the last entry closes", () => {
+      expect(closedAtEnd(isOdd, [createEntry(0), createEntry(1)])).toBe(true);
+    });
+
+    it("is false when the last entry does not close", () => {
+      expect(closedAtEnd(isOdd, [createEntry(1)])).toBe(false);
+      expect(closedAtEnd(isOdd, [createEntry(0), createEntry(2)])).toBe(false);
+    });
+  });
+
+  describe("entryDiff", () => {
+    it("reports removed, added and changed entries in key order", () => {
+      expect(
+        entryDiff(
+          [createEntry(0), createEntry(1), createEntry(2)],
+          [createEntry(1, 5), createEntry(2), createEntry(3)],
+        ),
+      ).toEqual([
+        [createEntry(0), null],
+        [createEntry(1), createEntry(1, 5)],
+        [null, createEntry(3)],
+      ]);
     });
   });
 
   describe("mutate", () => {
+    const run = async (
+      tree: typeof oddTree,
+      updates: Parameters<typeof mutate>[2],
+    ) => {
+      const entries: unknown[] = [];
+      const removed: string[] = [];
+      const added: string[] = [];
+      for await (const d of mutate(blockstore, tree, updates)) {
+        entries.push(...d.entries);
+        for (const [r, a] of d.buckets) {
+          r != null && removed.push(hex(r.getAddressed().digest));
+          a != null && added.push(hex(a.getAddressed().digest));
+        }
+      }
+      return { entries, removed: removed.sort(), added: added.sort() };
+    };
+    const digests = (levels: typeof oddTreeState) =>
+      levels
+        .flat()
+        .map((b) => hex(b.getAddressed().digest))
+        .sort();
+
     it("returns the same tree", async () => {
       const oddTreeCopy = cloneTree(oddTree);
 
@@ -658,156 +219,23 @@ describe("mutate", () => {
 
     it("adds entries to empty tree", async () => {
       const emptyTreeCopy = cloneTree(emptyTree);
-      const updates = [oddTreeEntries];
+      const result = await run(emptyTreeCopy, [oddTreeEntries]);
 
-      const expected: ProllyTreeDiff[] = [
-        {
-          entries: oddTreeEntries.map((e) => [null, e]),
-          buckets: [
-            [emptyBucket, null],
-            [
-              null,
-              await loadBucket(
-                blockstore,
-                oddTree.root.entries[0]!.val,
-                {
-                  isTail: true,
-                  isHead: false,
-                },
-                {
-                  range: ["MIN_KEY", oddTree.root.entries[0]!.key],
-                },
-              ),
-            ],
-            [
-              null,
-              await loadBucket(
-                blockstore,
-                oddTree.root.entries[1]!.val,
-                {
-                  isTail: false,
-                  isHead: false,
-                },
-                {
-                  range: [
-                    oddTree.root.entries[0]!.key,
-                    oddTree.root.entries[1]!.key,
-                  ],
-                },
-              ),
-            ],
-            [
-              null,
-              await loadBucket(
-                blockstore,
-                oddTree.root.entries[2]!.val,
-                {
-                  isTail: true,
-                  isHead: true,
-                },
-                {
-                  range: [
-                    oddTree.root.entries[1]!.key,
-                    oddTree.root.entries[2]!.key,
-                  ],
-                },
-              ),
-            ],
-          ],
-        },
-        {
-          entries: [],
-          buckets: [[null, oddTree.root]],
-        },
-      ];
-
-      let count = 0;
-      for await (const { entries, buckets } of mutate(
-        blockstore,
-        emptyTreeCopy,
-        updates,
-      )) {
-        expect(entries).to.deep.equal(expected[count]?.entries);
-        expect(buckets).to.deep.equal(expected[count]?.buckets);
-        count++;
-      }
-
-      expect(emptyTreeCopy.root).to.deep.equal(oddTree.root);
+      expect(result.entries).toEqual(oddTreeEntries.map((e) => [null, e]));
+      expect(result.removed).toEqual([hex(emptyBucket.getAddressed().digest)]);
+      expect(result.added).toEqual(digests(oddTreeState));
+      expect(hex(emptyTreeCopy.root.getAddressed().digest)).toBe(
+        hex(oddTree.root.getAddressed().digest),
+      );
     });
 
     it("removes all entries from a tree", async () => {
       const oddTreeCopy = cloneTree(oddTree);
-      const updates = [oddTreeEntries.map(toKey)];
+      const result = await run(oddTreeCopy, [oddTreeEntries.map(toKey)]);
 
-      const expected: ProllyTreeDiff[] = [
-        {
-          entries: oddTreeEntries.map((e) => [e, null]),
-          buckets: [
-            [null, emptyBucket],
-            [
-              await loadBucket(
-                blockstore,
-                oddTree.root.entries[0]!.val,
-                {
-                  isTail: true,
-                  isHead: false,
-                },
-                {
-                  range: ["MIN_KEY", oddTree.root.entries[0]!.key],
-                },
-              ),
-              null,
-            ],
-            [
-              await loadBucket(
-                blockstore,
-                oddTree.root.entries[1]!.val,
-                {
-                  isTail: false,
-                  isHead: false,
-                },
-                {
-                  range: [
-                    oddTree.root.entries[0]!.key,
-                    oddTree.root.entries[1]!.key,
-                  ],
-                },
-              ),
-              null,
-            ],
-            [
-              await loadBucket(
-                blockstore,
-                oddTree.root.entries[2]!.val,
-                {
-                  isTail: true,
-                  isHead: true,
-                },
-                {
-                  range: [
-                    oddTree.root.entries[1]!.key,
-                    oddTree.root.entries[2]!.key,
-                  ],
-                },
-              ),
-              null,
-            ],
-            [oddTree.root, null],
-          ],
-        },
-      ];
-
-      let count = 0;
-      for await (const { entries, buckets } of mutate(
-        blockstore,
-        oddTreeCopy,
-        updates,
-      )) {
-        expect(entries).to.deep.equal(expected[count]?.entries);
-        expect(buckets).to.deep.equal(expected[count]?.buckets);
-        count++;
-      }
-
+      expect(result.entries).toEqual(oddTreeEntries.map((e) => [e, null]));
+      expect(result.removed).toEqual(digests(oddTreeState));
+      expect(result.added).toEqual([hex(emptyBucket.getAddressed().digest)]);
       expect(oddTreeCopy.root).to.deep.equal(emptyTree.root);
     });
   });

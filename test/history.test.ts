@@ -255,7 +255,7 @@ describe("edge cases", () => {
     const { blockstore, tree } = await build(4, ids);
     const root = hex(tree.root.getAddressed().digest);
     const applied = await apply(blockstore, tree, [
-      [entryOf(5, 0), numberToBytes(1000), { ...entryOf(7, 9), strict: true }],
+      [entryOf(5, 0), { ...entryOf(7, 9), strict: true }, numberToBytes(1000)],
     ]);
     expect(applied).toEqual({ entryDiffs: [], removed: [], added: [] });
     expect(hex(tree.root.getAddressed().digest)).toBe(root);

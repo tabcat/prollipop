@@ -280,6 +280,101 @@ function ref4LastBucketIds(ids: number[]): number[] {
   );
 }
 
-// keep `compareBytes` and `diff` imported for the diff tests added later
-void compareBytes;
-void diff;
+describe("diff matches the reference", () => {
+  /** Builds a random tree by mutation and returns it with its entries. */
+  const randomTree = async (
+    blockstore: MemoryBlockstore,
+    average: number,
+    rnd: () => number,
+    keySpace: number,
+  ) => {
+    const model = new Map<number, number>();
+    for (let k = 0; k < keySpace; k++) {
+      if (rnd() < 0.5) model.set(k, Math.floor(rnd() * 2));
+    }
+    const entries = sortedModel(model);
+    const tree = createEmptyTree({ average });
+    await apply(blockstore, tree, [entries]);
+    return { tree, entries };
+  };
+
+  for (const average of [2, 4, 32]) {
+    it(`average ${average}`, async () => {
+      const rnd = mulberry32(average * 31);
+      for (let trial = 0; trial < 25; trial++) {
+        const blockstore = new MemoryBlockstore();
+        const keySpace = average >= 32 ? 2000 : 150;
+        const left = await randomTree(blockstore, average, rnd, keySpace);
+        // the right tree: a few changes, or an unrelated tree, or a much smaller one
+        const kind = trial % 3;
+        const right =
+          kind === 2
+            ? await randomTree(
+                blockstore,
+                average,
+                rnd,
+                Math.floor(keySpace / 20),
+              )
+            : await randomTree(blockstore, average, rnd, keySpace);
+        if (kind === 0) {
+          // derive right from left with a few edits instead
+          const model = new Map(
+            left.entries.map((e) => [
+              new DataView(e.key.buffer, e.key.byteOffset, 4).getUint32(0),
+              new DataView(e.val.buffer, e.val.byteOffset, 4).getUint32(0),
+            ]),
+          );
+          for (let i = 0; i < 5; i++) {
+            const k = Math.floor(rnd() * keySpace);
+            rnd() < 0.5 ? model.delete(k) : model.set(k, 7);
+          }
+          right.entries = sortedModel(model);
+          right.tree = createEmptyTree({ average });
+          await apply(blockstore, right.tree, [right.entries]);
+        }
+
+        const entryDiffs: [Entry | null, Entry | null][] = [];
+        const removed: string[] = [];
+        const added: string[] = [];
+        for await (const d of diff(blockstore, left.tree, right.tree)) {
+          entryDiffs.push(...d.entries);
+          for (const [r, a] of d.buckets) {
+            if (r != null) removed.push(hex(r.getAddressed().digest));
+            if (a != null) added.push(hex(a.getAddressed().digest));
+          }
+        }
+
+        const label = `average ${average} trial ${trial}`;
+        const show = (ds: [Entry | null, Entry | null][]) =>
+          ds.map(([o, n]) => [
+            o && hex(o.key),
+            o && hex(o.val),
+            n && hex(n.key),
+            n && hex(n.val),
+          ]);
+        expect(show(entryDiffs), label).toEqual(
+          show(referenceEntryDiff(left.entries, right.entries)),
+        );
+        // entry diffs come out in key order
+        for (let i = 1; i < entryDiffs.length; i++) {
+          const k = (d: [Entry | null, Entry | null]) => (d[0] ?? d[1])!.key;
+          expect(
+            compareBytes(k(entryDiffs[i - 1]!), k(entryDiffs[i]!)),
+            label,
+          ).toBeLessThan(0);
+        }
+
+        const l = digestsOf(referenceBuild(average, left.entries));
+        const r = digestsOf(referenceBuild(average, right.entries));
+        expect(new Set(removed), label).toEqual(
+          new Set([...l].filter((d) => !r.has(d))),
+        );
+        expect(new Set(added), label).toEqual(
+          new Set([...r].filter((d) => !l.has(d))),
+        );
+        expect(removed.length, label).toBe(new Set(removed).size);
+        expect(added.length, label).toBe(new Set(added).size);
+      }
+    }, 120_000);
+  }
+});

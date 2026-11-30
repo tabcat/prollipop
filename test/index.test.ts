@@ -197,5 +197,24 @@ describe("index", () => {
 
       expect(target).to.deep.equal(tree);
     });
+
+    it("stores missing blocks in a blockstore whose has() is async", async () => {
+      const memory = new MemoryBlockstore();
+      // like a networked or on-disk blockstore: has() returns a promise
+      const localBlockstore = Object.assign(Object.create(memory), {
+        has: async (key: Parameters<MemoryBlockstore["has"]>[0]) =>
+          memory.has(key),
+      }) as MemoryBlockstore;
+      const target = createEmptyTree({ average });
+
+      const { digest, bytes } = tree.root.getAddressed();
+      const cid = bucketDigestToCid(digest);
+
+      for await (const _ of sync(localBlockstore, target, tree, blockstore)) {
+        // drain
+      }
+
+      expect(await memory.get(cid)).to.deep.equal(bytes);
+    });
   });
 });

@@ -263,7 +263,8 @@ export async function* sync(
     for (const [_, s] of buckets) {
       if (s != null) {
         const cid = bucketDigestToCid(s.getAddressed().digest);
-        if (!blockstore.has(cid)) {
+        // has() may return a promise (networked and on-disk blockstores)
+        if (!(await blockstore.has(cid))) {
           promises.push(blockstore.put(cid, s.getAddressed().bytes));
         }
       }

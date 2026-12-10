@@ -10,8 +10,13 @@ on:
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
 
+# npm trusted publishing: GitHub issues an OIDC token that npm exchanges
+# for a short-lived publish credential, so no npm token is stored here
+permissions:
+  contents: read
+  id-token: write
+
 jobs:
-  # Single deploy job since we're just deploying
   npm:
     # workflow_run fires for failed ci runs and pull request runs too
     if: >-
@@ -20,19 +25,23 @@ jobs:
       github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
         with:
           # the commit ci passed on, not whatever master is now
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - name: Use PNPM
         uses: pnpm/action-setup@v3
-      - uses: actions/setup-node@v3
+      - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          # trusted publishing needs Node 22.14+ and npm 11.5.1+
+          node-version: 24
           registry-url: 'https://registry.npmjs.org/'
-          always-auth: true
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
+      - name: Update npm
+        run: npm install -g npm@^11.5.1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
 
       - name: Check latest version
         id: check-version
@@ -44,5 +53,3 @@ jobs:
       - name: Publish to NPM
         if: steps.check-version.outputs.LOCAL_VERSION != steps.check-version.outputs.PUBLISHED_VERSION
         run: npm publish --access public
-        env:
-          NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}

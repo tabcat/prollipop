@@ -4,6 +4,10 @@
   "description": "A modded Prolly-tree implementation in Typescript",
   "type": "module",
   "packageManager": "pnpm@9.15.9",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tabcat/prollipop.git"
+  },
   "files": [
     "./dist/src",
     "!**/__mocks__"

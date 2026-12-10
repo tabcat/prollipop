@@ -16,6 +16,7 @@ import {
 import { MAX_LEVEL } from "../src/constants.js";
 import { DefaultBucket } from "../src/impls.js";
 import { Entry } from "../src/interface.js";
+import { bucketDigestToCid } from "../src/utils.js";
 import {
   addressed,
   average,
@@ -539,12 +540,29 @@ describe("codec", () => {
       }
     });
 
-    it("names the bucket digest when the bytes are not CBOR", () => {
+    it("names the bucket CID when the bytes are not CBOR", () => {
       const context = { isTail: false, isHead: true };
       const bytes = Uint8Array.of(0xff, 0xff);
       expect(() =>
         decodeBucket({ bytes, digest: sha256(bytes) }, context),
-      ).toThrow(Buffer.from(sha256(bytes)).toString("hex"));
+      ).toThrow(bucketDigestToCid(sha256(bytes)).toString());
+    });
+
+    it("names the bucket CID and level when its entries are invalid", () => {
+      const cid = bucketDigestToCid(addressed.digest).toString();
+      let error: unknown;
+      try {
+        decodeBucket(addressed, context, {
+          prefix: { average: 55, level },
+        });
+      } catch (e) {
+        error = e;
+      }
+      expect(error).toBeInstanceOf(TypeError);
+      expect((error as Error).message).toBe(
+        `invalid bucket ${cid} (level ${level}): prefix mismatch.`,
+      );
+      expect((error as Error).cause).toBeInstanceOf(TypeError);
     });
 
     it("throws when map keys are not in canonical order", () => {

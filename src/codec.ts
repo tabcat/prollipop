@@ -12,9 +12,11 @@
  * - Only the last entry closes the bucket (closing rule), and it must unless the bucket is a head.
  */
 
-import { decode, encode } from "@ipld/dag-cbor";
+import { code as cborCode, decode, encode } from "@ipld/dag-cbor";
 import { sha256 } from "@noble/hashes/sha2.js";
-import { toString } from "uint8arrays/to-string";
+import { CID } from "multiformats/cid";
+import { create as createMultihashDigest } from "multiformats/hashes/digest";
+import { sha256 as multihashSha256 } from "multiformats/hashes/sha2";
 import { IsBoundary, closes, createIsBoundary } from "./boundary.js";
 import { compareBytes, compareKeys } from "./compare.js";
 import { MAX_LEVEL, MAX_UINT32 } from "./constants.js";
@@ -328,7 +330,12 @@ export function decodeBucket(
   context: Context,
   expected?: Expected,
 ): Bucket {
-  const name = (): string => toString(addressed.digest, "base16");
+  // the bucket's CID, as blockstores show it
+  const name = (): string =>
+    CID.createV1(
+      cborCode,
+      createMultihashDigest(multihashSha256.code, addressed.digest),
+    ).toString();
 
   if (compareBytes(sha256(addressed.bytes), addressed.digest) !== 0) {
     throw new TypeError(`bucket bytes do not match digest ${name()}.`);
@@ -357,23 +364,31 @@ export function decodeBucket(
     throw new TypeError(`bucket ${name()} is not canonically encoded.`);
   }
 
-  if (expected?.prefix != null) {
-    validatePrefixExpected(decoded, expected.prefix);
-  }
-
-  validateEntriesLength(
-    decoded.entries.length,
-    decoded.level,
-    context.isTail && context.isHead,
-  );
-
   let entries: Entry[];
-  entries = decodeEntries(
-    decoded.entries,
-    context.isHead,
-    createIsBoundary(decoded.average, decoded.level),
-    expected?.range,
-  );
+  try {
+    if (expected?.prefix != null) {
+      validatePrefixExpected(decoded, expected.prefix);
+    }
+
+    validateEntriesLength(
+      decoded.entries.length,
+      decoded.level,
+      context.isTail && context.isHead,
+    );
+
+    entries = decodeEntries(
+      decoded.entries,
+      context.isHead,
+      createIsBoundary(decoded.average, decoded.level),
+      expected?.range,
+    );
+  } catch (e) {
+    // name the bucket: these checks only see its entries
+    throw new TypeError(
+      `invalid bucket ${name()} (level ${decoded.level}): ${(e as Error).message}`,
+      { cause: e },
+    );
+  }
 
   return new DefaultBucket(
     decoded.average,

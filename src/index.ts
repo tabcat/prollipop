@@ -11,7 +11,7 @@ import {
   nextBucket,
   skipToKey,
 } from "./cursor/index.js";
-import { ProllyTreeDiff, diff } from "./diff.js";
+import { DiffOptions, ProllyTreeDiff, diff } from "./diff.js";
 import { DefaultProllyTree } from "./impls.js";
 import {
   AbortOptions,
@@ -34,6 +34,8 @@ import {
   toKey,
 } from "./utils.js";
 
+export { DEFAULT_CONCURRENCY } from "./diff.js";
+export type { DiffOptions } from "./diff.js";
 export { diff, mutate };
 
 /**
@@ -203,6 +205,7 @@ export async function* range(
  * @param source - Prolly-tree to merge into target
  * @param remoteBlockstore - source blockstore
  * @param choose - Chooses between two entries. Must return one of the provided entry instances.
+ * @param options - an abort signal, and the most loads in flight while diffing
  */
 export async function* merge(
   blockstore: Blockfetcher,
@@ -210,7 +213,7 @@ export async function* merge(
   source: ProllyTree,
   remoteBlockstore?: Blockfetcher,
   choose?: (a: Entry, b: Entry) => Entry,
-  options?: AbortOptions,
+  options?: DiffOptions,
 ): AsyncIterable<ProllyTreeDiff> {
   if (target.root.average !== source.root.average) {
     throw new Error("Provided trees are not compatible.");
@@ -256,6 +259,8 @@ export async function* merge(
  * @param target
  * @param source
  * @param remoteBlockstore
+ * @param options - an abort signal, and the most loads in flight while
+ * diffing (each yield also writes at most that many buckets)
  * @returns
  */
 export async function* sync(
@@ -263,7 +268,7 @@ export async function* sync(
   target: ProllyTree,
   source: ProllyTree,
   remoteBlockstore?: Blockstore,
-  options?: AbortOptions,
+  options?: DiffOptions,
 ): AsyncIterable<CID[]> {
   remoteBlockstore = remoteBlockstore ?? blockstore;
 

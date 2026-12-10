@@ -13,10 +13,14 @@
  * Digests are read from the parent entries, so a skipped bucket is loaded
  * only when it sits in a different place in the right tree than on the left,
  * to check the right tree (skipping itself only looks at digests).
+ *
+ * Each level is read in key order with a bounded number of loads in flight,
+ * and its diffs are yielded as they are found. This changes when diffs are
+ * computed, not what they are: concatenated, they are the same diffs.
  */
 
 import { Diff, ExclusiveDiff } from "@tabcat/sorted-sets/difference";
-import { compareKeys, sortBucketDiffs } from "./compare.js";
+import { compareBytes, compareKeys, sortBucketDiffs } from "./compare.js";
 import {
   AbortOptions,
   Blockfetcher,
@@ -125,6 +129,32 @@ const samePlace = (a: Ref, b: Ref): boolean =>
   a.context.isHead === b.context.isHead;
 
 /**
+ * Loads `items` in order, with at most `concurrency` loads in flight.
+ */
+async function* loadInOrder<T>(
+  items: T[],
+  loadItem: (item: T) => Promise<Bucket>,
+  concurrency: number,
+): AsyncGenerator<[T, Bucket]> {
+  const inFlight: Promise<Bucket>[] = [];
+  let started = 0;
+  const start = (): void => {
+    const loading = loadItem(items[started++]!);
+    // awaited below; this only keeps a load that fails after the consumer
+    // has stopped from being an unhandled rejection
+    loading.catch(() => {});
+    inFlight.push(loading);
+  };
+
+  while (started < items.length && inFlight.length < concurrency) start();
+  for (const item of items) {
+    const bucket = await inFlight.shift()!;
+    if (started < items.length) start();
+    yield [item, bucket];
+  }
+}
+
+/**
  * Descends from the root to `level`, returning the refs on that level and
  * the buckets passed above it (all loaded, since they are all diffs).
  */
@@ -132,15 +162,20 @@ async function descend(
   blockstore: Blockfetcher,
   root: Bucket,
   level: number,
+  concurrency: number,
   options?: AbortOptions,
 ): Promise<[Ref[], Bucket[]]> {
   let frontier: Ref[] = [rootRef(root)];
   const passed: Bucket[] = [];
 
   while (frontier[0]!.level > level) {
+    options?.signal?.throwIfAborted();
     const next: Ref[] = [];
-    for (const ref of frontier) {
-      const bucket = await load(blockstore, ref, options);
+    for await (const [ref, bucket] of loadInOrder(
+      frontier,
+      (ref) => load(blockstore, ref, options),
+      concurrency,
+    )) {
       passed.push(bucket);
       pushAll(next, childRefs(bucket, ref.place));
     }
@@ -151,25 +186,54 @@ async function descend(
 }
 
 /**
+ * Options for {@link diff}, and for `merge` and `sync`, which diff.
+ */
+export interface DiffOptions extends AbortOptions {
+  /**
+   * The most bucket loads in flight at once, and the most buckets per
+   * yielded diff. A positive integer; defaults to {@link DEFAULT_CONCURRENCY}.
+   */
+  concurrency?: number | undefined;
+}
+
+export const DEFAULT_CONCURRENCY = 32;
+
+/** A left-only or right-only bucket on a level, by the entry pointing at it. */
+interface SideRef {
+  ref: Ref;
+  left: boolean;
+}
+
+/**
  * Yields the differences between two trees: entry diffs (in key order) and
  * bucket diffs (buckets only in `left` as `[bucket, null]`, buckets only in
  * `right` as `[null, bucket]`).
+ *
+ * Diffs are streamed: each yield has at most `concurrency` bucket diffs,
+ * levels top down, and level 0's entry diffs are yielded once no unread
+ * bucket can change them. Concatenated, the entry diffs are in key order;
+ * bucket diffs are sorted within each yield.
  *
  * @param blockstore - holds the left tree's buckets
  * @param left
  * @param right
  * @param rightBlockstore - holds the right tree's buckets (defaults to `blockstore`)
- * @param options - an abort signal, also passed to every blockstore read
+ * @param options - an abort signal, also passed to every blockstore read, and
+ * the most loads in flight
  */
 export async function* diff(
   blockstore: Blockfetcher,
   left: ProllyTree,
   right: ProllyTree,
   rightBlockstore?: Blockfetcher,
-  options?: AbortOptions,
+  options?: DiffOptions,
 ): AsyncIterable<ProllyTreeDiff> {
   options?.signal?.throwIfAborted();
-  rightBlockstore = rightBlockstore ?? blockstore;
+  const concurrency = options?.concurrency ?? DEFAULT_CONCURRENCY;
+  if (!Number.isInteger(concurrency) || concurrency < 1) {
+    throw new RangeError("concurrency must be a positive integer.");
+  }
+  const rightStore = rightBlockstore ?? blockstore;
 
   const level = Math.min(left.root.level, right.root.level);
 
@@ -177,19 +241,25 @@ export async function* diff(
     blockstore,
     left.root,
     level,
+    concurrency,
     options,
   );
   let [rights, rightPassed] = await descend(
-    rightBlockstore,
+    rightStore,
     right.root,
     level,
+    concurrency,
     options,
   );
 
   // concat, not a spread, so huge levels cannot overflow the stack
-  let buckets: BucketDiff[] = leftPassed
+  const passed: BucketDiff[] = leftPassed
     .map((b): BucketDiff => [b, null])
     .concat(rightPassed.map((b): BucketDiff => [null, b]));
+  sortBucketDiffs(passed);
+  for (let i = 0; i < passed.length; i += concurrency) {
+    yield { entries: [], buckets: passed.slice(i, i + concurrency) };
+  }
 
   // Shared buckets that sit in a different place in the right tree, each
   // paired with its left twin. A bucket is valid only for its place, so each
@@ -214,69 +284,105 @@ export async function* diff(
     }
     // the left blockstore holds the twin's bytes, and loading checks them
     // against the digest, so a moved bucket is read from there
-    const movedLoaded = await Promise.all(
-      moved.map(async ([r, twin]) => ({
-        r,
-        twin,
-        bucket: await load(blockstore, r, options),
-      })),
-    );
+    const nextMoved: [Ref, Ref][] = [];
+    for await (const [[r, twin], bucket] of loadInOrder(
+      moved,
+      ([r]) => load(blockstore, r, options),
+      concurrency,
+    )) {
+      const twins = childRefs(bucket, twin.place, twin.context);
+      childRefs(bucket, r.place, r.context).forEach((c, i) => {
+        if (!samePlace(c, twins[i]!)) nextMoved.push([c, twins[i]!]);
+      });
+    }
+    moved = nextMoved;
 
-    // only the buckets whose digest is not on the other side are loaded
-    const [leftOnly, rightOnly] = await Promise.all([
-      Promise.all(
-        lefts
-          .filter((r) => !rightDigests.has(r.hex))
-          .map(async (r) => ({
-            ref: r,
-            bucket: await load(blockstore, r, options),
-          })),
-      ),
-      Promise.all(
-        rights
-          .filter((r) => !leftDigests.has(r.hex))
-          .map(async (r) => ({
-            ref: r,
-            bucket: await load(rightBlockstore, r, options),
-          })),
-      ),
-    ]);
-
-    pushAll(
-      buckets,
-      leftOnly.map(({ bucket }): BucketDiff => [bucket, null]),
-    );
-    pushAll(
-      buckets,
-      rightOnly.map(({ bucket }): BucketDiff => [null, bucket]),
-    );
-
-    if (l === 0) {
-      const entries = entryDiff(
-        leftOnly.flatMap(({ bucket }) => bucket.entries),
-        rightOnly.flatMap(({ bucket }) => bucket.entries),
+    // Only the buckets whose digest is not on the other side are loaded, in
+    // order of their lower bounds. Each side's buckets have disjoint,
+    // increasing ranges, so this reads each side in key order, and a bucket
+    // whose range spans many of the other side's (an empty root) is read
+    // first instead of holding back every entry diff below its last key.
+    const leftOnly = lefts.filter((r) => !rightDigests.has(r.hex));
+    const rightOnly = rights.filter((r) => !leftDigests.has(r.hex));
+    const sides: SideRef[] = leftOnly
+      .map((ref) => ({ ref, left: true }))
+      .concat(rightOnly.map((ref) => ({ ref, left: false })))
+      .sort(
+        (a, b) =>
+          compareKeys(a.ref.place, b.ref.place) ||
+          compareBytes(a.ref.digest, b.ref.digest),
       );
 
-      if (entries.length > 0 || buckets.length > 0) {
-        yield { entries, buckets: sortBucketDiffs(buckets) };
+    const nextLefts: Ref[] = [];
+    const nextRights: Ref[] = [];
+    // level 0: entries read but not yet diffed, and how many buckets of
+    // each side have been read
+    const pendingLeft: Entry[] = [];
+    const pendingRight: Entry[] = [];
+    let leftRead = 0;
+    let rightRead = 0;
+    let buckets: BucketDiff[] = [];
+
+    /**
+     * Takes the diffs ready to yield. An unread bucket's entries are all
+     * above its place, so pending entries up to the lower of the two sides'
+     * next places can no longer be matched by a later entry.
+     */
+    const take = (): ProllyTreeDiff | null => {
+      let entries: EntryDiff[] = [];
+      if (l === 0) {
+        const nextLeft = leftOnly[leftRead]?.place ?? "MAX_KEY";
+        const nextRight = rightOnly[rightRead]?.place ?? "MAX_KEY";
+        const upTo =
+          compareKeys(nextLeft, nextRight) <= 0 ? nextLeft : nextRight;
+        const ready = (pending: Entry[]): Entry[] => {
+          let n = 0;
+          while (
+            n < pending.length &&
+            compareKeys(pending[n]!.key, upTo) <= 0
+          ) {
+            n++;
+          }
+          return pending.splice(0, n);
+        };
+        entries = entryDiff(ready(pendingLeft), ready(pendingRight));
       }
-      return;
-    }
 
-    if (buckets.length > 0) {
-      yield { entries: [], buckets: sortBucketDiffs(buckets) };
+      if (entries.length === 0 && buckets.length === 0) return null;
+      const out = { entries, buckets: sortBucketDiffs(buckets) };
       buckets = [];
+      return out;
+    };
+
+    let read = 0;
+    for await (const [{ ref, left }, bucket] of loadInOrder(
+      sides,
+      ({ ref, left }) => load(left ? blockstore : rightStore, ref, options),
+      concurrency,
+    )) {
+      buckets.push(left ? [bucket, null] : [null, bucket]);
+      if (left) leftRead++;
+      else rightRead++;
+
+      if (l === 0) {
+        pushAll(left ? pendingLeft : pendingRight, bucket.entries);
+      } else {
+        pushAll(left ? nextLefts : nextRights, childRefs(bucket, ref.place));
+      }
+
+      if (++read % concurrency === 0) {
+        options?.signal?.throwIfAborted();
+        const out = take();
+        if (out != null) yield out;
+      }
     }
 
-    moved = movedLoaded.flatMap(({ r, twin, bucket }) => {
-      const lefts = childRefs(bucket, twin.place, twin.context);
-      return childRefs(bucket, r.place, r.context)
-        .map((c, i): [Ref, Ref] => [c, lefts[i]!])
-        .filter(([c, t]) => !samePlace(c, t));
-    });
-    lefts = leftOnly.flatMap(({ ref, bucket }) => childRefs(bucket, ref.place));
-    rights = rightOnly.flatMap(({ ref, bucket }) =>
-      childRefs(bucket, ref.place),
-    );
+    const out = take();
+    if (out != null) yield out;
+
+    if (l === 0) return;
+
+    lefts = nextLefts;
+    rights = nextRights;
   }
 }

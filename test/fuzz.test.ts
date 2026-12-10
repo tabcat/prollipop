@@ -183,7 +183,11 @@ async function oneRun(seed: number) {
     tree.root.getAddressed().bytes,
   );
   const model = new Map<number, number>();
-  const label = (what: string) => `seed ${seed} average ${average}: ${what}`;
+  // small caps split levels into many yields; from the seed, so the random
+  // sequence (and so every other choice) is unchanged
+  const concurrency = [1, 2, 3, 32][seed % 4]!;
+  const label = (what: string) =>
+    `seed ${seed} average ${average} concurrency ${concurrency}: ${what}`;
 
   for (let step = 0; step < 10; step++) {
     const before = sorted(model);
@@ -247,7 +251,7 @@ async function oneRun(seed: number) {
     const entries: [Entry | null, Entry | null][] = [];
     const removed = new Set<string>();
     const added = new Set<string>();
-    for await (const d of diff(bs, tree, other)) {
+    for await (const d of diff(bs, tree, other, undefined, { concurrency })) {
       entries.push(...d.entries);
       for (const [r, a] of d.buckets) {
         if (r) removed.add(hex(r.getAddressed().digest));
@@ -308,8 +312,13 @@ async function oneRun(seed: number) {
   {
     const target = cloneTree(tree);
     const pickSource = rnd() < 0.5;
-    for await (const d of merge(bs, target, other, undefined, (a, b) =>
-      pickSource ? b : a,
+    for await (const d of merge(
+      bs,
+      target,
+      other,
+      undefined,
+      (a, b) => (pickSource ? b : a),
+      { concurrency },
     )) {
       for (const [, a] of d.buckets)
         if (a)
@@ -335,7 +344,7 @@ async function oneRun(seed: number) {
       await local.put(cid, await bs.get(cid));
     }
     const target = cloneTree(tree);
-    for await (const _ of sync(local, target, other, bs)) {
+    for await (const _ of sync(local, target, other, bs, { concurrency })) {
       // drain
     }
     // every bucket of the source tree is now stored locally

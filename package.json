@@ -3,6 +3,7 @@
   "version": "4.0.0",
   "description": "A modded Prolly-tree implementation in Typescript",
   "type": "module",
+  "packageManager": "pnpm@9.15.9",
   "files": [
     "./dist/src",
     "!**/__mocks__"

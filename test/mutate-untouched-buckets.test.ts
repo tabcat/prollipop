@@ -1,5 +1,6 @@
 /**
- * Exhaustive gap shapes for countUntouched (from the test-coverage review). For a tree, pick a level
+ * Exhaustive gap shapes for countUntouched, which counts the untouched
+ * buckets between windows to find the root. For a tree, pick a level
  * L, and for each bucket on L choose: untouched, deleted (all keys under it),
  * or edited (one value changed). At most one edit, so rebuilt <= 1 and the
  * exact root test runs. Every combination is checked against the reference.

@@ -41,8 +41,6 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - name: Use PNPM
         uses: pnpm/action-setup@v3
-        with:
-          version: 9
       - name: Setup Node.js environment
         uses: actions/setup-node@v4.0.2
         with:

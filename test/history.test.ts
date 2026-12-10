@@ -475,7 +475,8 @@ describe("edge cases", () => {
   });
 
   it("reports a new bucket above the old root even if it matches the old root's entry", async () => {
-    // average 3, a one-bucket tree grown below its keys
+    // average 3: a one-bucket tree grown below its keys, so the new root
+    // has an entry equal to the old root's
     const old = [1055, 1113, 1182, 1187];
     const ins = [
       50, 115, 203, 273, 468, 508, 526, 530, 539, 562, 580, 656, 666, 733, 751,
@@ -854,7 +855,6 @@ describe("diff matches the reference", () => {
 /*
  * Small edits on large trees reach the rare paths of mutate: windows next to
  * untouched buckets, the collapse step, and shrinking by several levels.
- * (Generators contributed by the test-coverage review.)
  */
 type Gen = (
   rnd: () => number,

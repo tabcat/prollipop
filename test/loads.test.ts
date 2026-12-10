@@ -1,6 +1,6 @@
 /**
  * How many buckets mutate and diff load, and diff's range checks on
- * untrusted trees (from the test-coverage review).
+ * untrusted trees.
  */
 import { encode } from "@ipld/dag-cbor";
 import { sha256 } from "@noble/hashes/sha2.js";

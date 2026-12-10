@@ -57,12 +57,15 @@ export class Prollipop {
     }
 
     for await (const { buckets } of mutate(this.blockstore, tree, [[entry]])) {
-      for (const [_, added] of buckets) {
-        if (added == null) continue;
-
-        const { digest, bytes } = added.getAddressed();
-        this.blockstore.put(bucketDigestToCid(digest), bytes);
-      }
+      // awaited, so a failed put rejects here instead of leaving root
+      // pointing at a missing bucket
+      await Promise.all(
+        buckets.flatMap(([_, added]) => {
+          if (added == null) return [];
+          const { digest, bytes } = added.getAddressed();
+          return [this.blockstore.put(bucketDigestToCid(digest), bytes)];
+        }),
+      );
     }
 
     this.root = bucketDigestToCid(tree.root.getAddressed().digest);

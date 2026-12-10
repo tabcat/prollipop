@@ -73,6 +73,13 @@ import {
 export type Update = Uint8Array | Entry | (Entry & { strict: true });
 
 /**
+ * Whether an update is a strict remove. Only `strict: true` counts: a
+ * `strict: false` (or any other value) from untyped callers is a put.
+ */
+const isStrict = (update: Update): update is Entry & { strict: true } =>
+  (update as { strict?: unknown }).strict === true;
+
+/**
  * Takes an entry and update of equal keys and returns whether a change must be made.
  *
  * @param entry
@@ -87,7 +94,7 @@ export const applyUpdate = (
     return [entry, null];
   }
 
-  if ("val" in update && !("strict" in update)) {
+  if ("val" in update && !isStrict(update)) {
     // add updates
     const updateEntry = new DefaultEntry(update.key, update.val);
 
@@ -103,7 +110,7 @@ export const applyUpdate = (
   } else {
     // rm updates
     if (entry != null) {
-      if ("strict" in update && compareBytes(entry.val, update.val) !== 0) {
+      if (isStrict(update) && compareBytes(entry.val, update.val) !== 0) {
         return [entry, null];
       }
 

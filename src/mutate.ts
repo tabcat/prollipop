@@ -12,14 +12,18 @@
  * The next level's updates are the differences between the windows' old and
  * new bucket entries.
  *
- * Buckets without updates are never loaded: they pass through
- * unchanged, so they contribute nothing to diffs or
- * next-level updates. To find the root, the new size of a
+ * Buckets outside every window are never rebuilt: they pass
+ * through unchanged, so they contribute nothing to diffs
+ * or next-level updates. Apart from the path down to each
+ * window and the gap-edge probes below, they are not loaded. When the root
+ * level drops, the old buckets above the new root are loaded to report them
+ * as removed. To find the root, the new size of a
  * level is needed only up to 2; untouched buckets are counted by probing the
  * edges of the gaps between windows.
  *
- * Input is streamed: a window is rebuilt as soon as the updates for its
- * buckets have arrived, and level 0's diffs are yielded window by window.
+ * Input is read as it arrives: a window is rebuilt as soon as the updates
+ * for its buckets have arrived. `mutate` holds every diff until all reads are
+ * done and all input is checked, then yields them.
  */
 
 import { encode } from "@ipld/dag-cbor";
@@ -54,6 +58,7 @@ import {
   createEmptyBucket,
   getBucketEntry,
   loadChildren,
+  pushAll,
   toHex,
   toKey,
 } from "./utils.js";
@@ -335,7 +340,7 @@ class UpdateReader {
 
   /**
    * Closes the input, so a source holding resources is released even when
-   * mutate stops early.
+   * mutate fails part way (invalid input, a failed read or an abort).
    */
   async close(): Promise<void> {
     await this.#iterator.return?.();
@@ -562,7 +567,7 @@ async function* rebuildLevel(
     const oldDigests = new Set(olds.map((b) => toHex(b.getAddressed().digest)));
     const newDigests = new Set(news.map((b) => toHex(b.getAddressed().digest)));
 
-    summary.next.push(...diffUpdates(upOf(olds), upOf(news)));
+    pushAll(summary.next, diffUpdates(upOf(olds), upOf(news)));
     summary.rebuilt += news.length;
     summary.single = summary.rebuilt === 1 ? (news[0] ?? summary.single) : null;
     summary.spans.push(span);
@@ -620,7 +625,7 @@ async function* rebuildLevel(
         mine.push(checkUpdate(await reader.take()));
       }
 
-      entries.push(...applyUpdates(mine, ob.bucket.entries));
+      pushAll(entries, applyUpdates(mine, ob.bucket.entries));
       olds.push(ob.bucket);
 
       if (ob.isHead || closedAtEnd(isBoundary, entries)) {
@@ -798,7 +803,7 @@ async function* mutateLevels(
           yield { entries: entryDiffs, buckets: sortBucketDiffs(buckets) };
         }
       } else {
-        levelDiffs.push(...buckets);
+        pushAll(levelDiffs, buckets);
       }
       step = await run.next();
     }
@@ -870,7 +875,7 @@ async function* mutateLevels(
         seen.add(d);
         removed.push(node.bucket);
         if (node.bucket.level - 1 > root.level) {
-          below.push(...(await loadChildren(blockstore, node, options)));
+          pushAll(below, await loadChildren(blockstore, node, options));
         }
       }
       frontier = below;

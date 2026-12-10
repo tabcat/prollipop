@@ -7,8 +7,10 @@ export type Await<T> = Promise<T> | T;
  */
 export interface AbortOptions {
   /**
-   * When aborted, the operation stops and rejects with the signal's reason.
-   * It is also passed to every blockstore read.
+   * When aborted, the operation rejects with the signal's reason at its next
+   * check (before each blockstore call and between steps); an await on the
+   * caller's input or on a blockstore that ignores the signal finishes
+   * first. It is also passed to every blockstore call.
    */
   signal?: AbortSignal | undefined;
 }

@@ -13,11 +13,17 @@ on:
 jobs:
   # Single deploy job since we're just deploying
   npm:
-    # workflow_run fires for failed ci runs too
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    # workflow_run fires for failed ci runs and pull request runs too
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v3
+        with:
+          # the commit ci passed on, not whatever master is now
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - name: Use PNPM
         uses: pnpm/action-setup@v3
         with:

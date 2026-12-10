@@ -112,7 +112,8 @@ export const compareBuckets = composeComparators(
 );
 
 /**
- * Sorts bucket diffs ([removed, null] or [null, added]) by `compareBuckets`.
+ * Sorts bucket diffs ([removed, null] or [null, added]) in place by
+ * `compareBuckets` and returns the same array.
  *
  * @param diffs
  * @returns

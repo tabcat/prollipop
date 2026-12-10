@@ -8,6 +8,7 @@ import { decode, encode } from "@ipld/dag-cbor";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { MemoryBlockstore } from "blockstore-core/memory";
 import { describe, expect, it } from "vitest";
+import { createIsBoundary } from "../src/boundary.js";
 import { compareBytes } from "../src/compare.js";
 import { diff } from "../src/diff.js";
 import { DefaultEntry, DefaultProllyTree } from "../src/impls.js";
@@ -17,10 +18,11 @@ import {
   loadTree,
   merge,
   mutate,
+  sync,
 } from "../src/index.js";
-import type { Entry, ProllyTree } from "../src/interface.js";
+import type { Bucket, Entry, ProllyTree } from "../src/interface.js";
 import { Update } from "../src/mutate.js";
-import { bucketDigestToCid, createBucket } from "../src/utils.js";
+import { bucketDigestToCid, createBucket, loadBucket } from "../src/utils.js";
 import { referenceBuild, referenceEntryDiff } from "./helpers/reference.js";
 import { numberToBytes } from "./helpers/utils.js";
 
@@ -413,6 +415,65 @@ describe("edge cases", () => {
     expect(yielded).toBe(0);
   });
 
+  it("rejects a bad update into an empty tree before yielding anything", async () => {
+    const blockstore = new MemoryBlockstore();
+    const tree = createEmptyTree({ average: 4 });
+    const empty = tree.root;
+    const bad = { key: numberToBytes(5000), val: "oops" } as unknown as Update;
+    let yielded = 0;
+    await expect(
+      (async () => {
+        for await (const _ of mutate(blockstore, tree, [
+          Array.from({ length: 200 }, (_, i) => entryOf(i, 0)),
+          [bad],
+        ]))
+          yielded++;
+      })(),
+    ).rejects.toThrow("invalid update");
+    expect(yielded).toBe(0);
+    expect(tree.root).toBe(empty);
+  });
+
+  it("keeps the old root while yielding and ignores an abort once yielding", async () => {
+    const ids = Array.from({ length: 2000 }, (_, i) => i);
+    const { blockstore, tree } = await build(4, ids);
+    expect(tree.root.level).toBeGreaterThanOrEqual(2);
+    const old = tree.root;
+    const controller = new AbortController();
+    let yielded = 0;
+    for await (const d of mutate(blockstore, tree, [[entryOf(1000, 9)]], {
+      signal: controller.signal,
+    })) {
+      expect(tree.root).toBe(old);
+      yielded++;
+      controller.abort();
+      for (const [, a] of d.buckets) {
+        if (a != null) {
+          const { digest, bytes } = a.getAddressed();
+          await blockstore.put(bucketDigestToCid(digest), bytes);
+        }
+      }
+    }
+    expect(yielded).toBeGreaterThan(1);
+    const ref = referenceBuild(
+      4,
+      ids.map((i) => entryOf(i, i === 1000 ? 9 : 0)),
+    );
+    expect(hex(tree.root.getAddressed().digest)).toBe(
+      hex(ref.at(-1)![0]!.getAddressed().digest),
+    );
+  });
+
+  it("leaves the old root when the consumer stops after the first diff", async () => {
+    const ids = Array.from({ length: 2000 }, (_, i) => i);
+    const { blockstore, tree } = await build(4, ids);
+    const old = tree.root;
+    for await (const _ of mutate(blockstore, tree, [[entryOf(1000, 9)]])) {
+      break;
+    }
+    expect(tree.root).toBe(old);
+  });
+
   it("reports a new bucket above the old root even if it matches the old root's entry", async () => {
     // average 3, a one-bucket tree grown below its keys
     const old = [1055, 1113, 1182, 1187];
@@ -562,6 +623,132 @@ describe("diff with separate and untrusted blockstores", () => {
       }
     };
     await expect(drain()).rejects.toThrow(TypeError);
+  });
+});
+
+describe("sync with an untrusted source", () => {
+  // The source root puts a new level-1 bucket E before the left tree's last
+  // level-1 bucket L. L is shared, but in the source its lower bound is the
+  // last key of E, which is L's own first key: the level-0 key c0 is in both
+  // E's subtree and L's. L's first child is only invalid at its new place, so
+  // diff has to check it there even though its digest is on the left.
+  const AVG = 2;
+  const key = (n: number) => {
+    const k = new Uint8Array(4);
+    new DataView(k.buffer).setUint32(0, n);
+    return k;
+  };
+  const val = new Uint8Array([1]);
+  const b0 = createIsBoundary(AVG, 0);
+  const b1 = createIsBoundary(AVG, 1);
+  const put = async (bs: MemoryBlockstore, b: Bucket) => {
+    const { digest, bytes } = b.getAddressed();
+    await bs.put(bucketDigestToCid(digest), bytes);
+    return b;
+  };
+
+  it("rejects a shared bucket whose subtree overlaps a new sibling", async () => {
+    let tried = 0;
+    for (let seed = 0; seed < 200; seed++) {
+      const local = new MemoryBlockstore();
+      const left = createEmptyTree({ average: AVG });
+      await apply(local, left, [
+        Array.from(
+          { length: 12 },
+          (_, i) => new DefaultEntry(key(1000 + seed * 100 + i * 5), val),
+        ),
+      ]);
+      if (left.root.level !== 2 || left.root.entries.length < 2) continue;
+      const lEntry = left.root.entries.at(-1)!;
+      const L = await loadBucket(local, lEntry.val, {
+        isTail: false,
+        isHead: true,
+      });
+      const C = await loadBucket(local, L.entries[0]!.val, {
+        isTail: false,
+        isHead: L.entries.length === 1,
+      });
+      const c0 = C.entries[0]!.key;
+      if (!(b0({ key: c0 }) && b1({ key: c0 }))) continue;
+      // the crafted root needs c0 below L's key
+      if (compareBytes(c0, lEntry.key) >= 0) continue;
+
+      // keys a < x < b < c0 that make E and its children valid buckets
+      const n0 = new DataView(c0.buffer, c0.byteOffset).getUint32(0);
+      let a: Uint8Array | undefined;
+      let x: Uint8Array | undefined;
+      let b: Uint8Array | undefined;
+      for (let n = 1; n < n0 && b == null; n++) {
+        const k = { key: key(n) };
+        if (a == null) {
+          if (!b0(k)) a = k.key;
+        } else if (x == null) {
+          if (b0(k) && !b1(k)) x = k.key;
+        } else if (!b0(k)) b = k.key;
+      }
+      if (a == null || x == null || b == null) continue;
+
+      const remote = new MemoryBlockstore();
+      await put(remote, L);
+      const Dx = await put(
+        remote,
+        createBucket(
+          AVG,
+          0,
+          [new DefaultEntry(a, val), new DefaultEntry(x, val)],
+          { isTail: true, isHead: false },
+        ),
+      );
+      const D = await put(
+        remote,
+        createBucket(
+          AVG,
+          0,
+          [new DefaultEntry(b, val), new DefaultEntry(c0, val)],
+          { isTail: false, isHead: false },
+        ),
+      );
+      const E = await put(
+        remote,
+        createBucket(
+          AVG,
+          1,
+          [
+            new DefaultEntry(x, Dx.getAddressed().digest),
+            new DefaultEntry(c0, D.getAddressed().digest),
+          ],
+          { isTail: true, isHead: false },
+        ),
+      );
+      const root = await put(
+        remote,
+        createBucket(
+          AVG,
+          2,
+          [
+            new DefaultEntry(c0, E.getAddressed().digest),
+            new DefaultEntry(lEntry.key, L.getAddressed().digest),
+          ],
+          { isTail: true, isHead: true },
+        ),
+      );
+
+      tried++;
+      const before = left.root;
+      const drain = async () => {
+        for await (const _ of sync(
+          local,
+          left,
+          new DefaultProllyTree(root),
+          remote,
+        )) {
+          // drain
+        }
+      };
+      await expect(drain()).rejects.toThrow(TypeError);
+      expect(left.root).toBe(before);
+    }
+    expect(tried).toBeGreaterThan(0);
   });
 });
 

@@ -338,6 +338,11 @@ async function oneRun(seed: number) {
     for await (const _ of sync(local, target, other, bs)) {
       // drain
     }
+    // every bucket of the source tree is now stored locally
+    for (const d of digestsOf(referenceBuild(average, sorted(otherModel)))) {
+      const cid = bucketDigestToCid(Uint8Array.from(Buffer.from(d, "hex")));
+      expect(await local.has(cid), label("sync stores " + d)).toBe(true);
+    }
     const reloaded = await loadTree(
       local,
       bucketDigestToCid(target.root.getAddressed().digest),

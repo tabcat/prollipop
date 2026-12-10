@@ -162,7 +162,8 @@ export interface PlacedBucket {
  * tree (average, level, key range and context).
  *
  * @param blockstore
- * @param parent
+ * @param placed - the parent bucket and its rangeMin
+ * @param options - an abort signal, passed to every read
  * @returns
  */
 export async function loadChildren(
@@ -193,6 +194,14 @@ export async function loadChildren(
     }),
   );
 }
+
+/**
+ * Appends every item to `target`. Unlike `target.push(...items)`, this does
+ * not pass each item as an argument, so it cannot overflow the call stack.
+ */
+export const pushAll = <T>(target: T[], items: Iterable<T>): void => {
+  for (const item of items) target.push(item);
+};
 
 const HEX = Array.from({ length: 256 }, (_, b) =>
   b.toString(16).padStart(2, "0"),

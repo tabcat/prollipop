@@ -1,5 +1,7 @@
 /**
- * Long random campaign against the reference builder, off by default.
+ * Random campaign against the reference builder. The default suite runs a
+ * short fixed one (seeds 1-200, bounded time, so a hang fails instead of
+ * blocking). A long one is opt-in:
  * Run with: FUZZ_ITERATIONS=2000 npx vitest run test/fuzz.test.ts
  * Each failure prints its seed so it can be replayed with FUZZ_SEED.
  */
@@ -349,6 +351,16 @@ async function oneRun(seed: number) {
 }
 
 describe("fuzz", () => {
+  it.skipIf(ITERATIONS !== 0 || FIXED_SEED != null)(
+    "fixed short campaign",
+    async () => {
+      for (let seed = 1; seed <= 200; seed++) {
+        await oneRun(seed);
+      }
+    },
+    60_000,
+  );
+
   it.skipIf(ITERATIONS === 0 && FIXED_SEED == null)(
     "random campaign",
     async () => {

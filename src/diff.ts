@@ -52,6 +52,7 @@ export const createProllyTreeDiff = (): ProllyTreeDiff => ({
  */
 interface Ref {
   digest: Uint8Array;
+  hex: string;
   place: PlacedBucket["rangeMin"];
   maxKey: Entry["key"] | "MAX_KEY";
   context: Context;
@@ -62,6 +63,7 @@ interface Ref {
 
 const rootRef = (root: Bucket): Ref => ({
   digest: root.getAddressed().digest,
+  hex: toHex(root.getAddressed().digest),
   place: "MIN_KEY",
   maxKey: "MAX_KEY",
   context: { isTail: true, isHead: true },
@@ -79,6 +81,7 @@ const childRefs = (bucket: Bucket, rangeMin: Ref["place"]): Ref[] => {
 
   return entries.map((entry, i) => ({
     digest: entry.val,
+    hex: toHex(entry.val),
     place: i === 0 ? rangeMin : entries[i - 1]!.key,
     maxKey: entry.key,
     context: {
@@ -185,17 +188,17 @@ export async function* diff(
 
   for (let l = level; ; l--) {
     options?.signal?.throwIfAborted();
-    const leftDigests = new Set(lefts.map((r) => toHex(r.digest)));
-    const rightDigests = new Set(rights.map((r) => toHex(r.digest)));
+    const leftDigests = new Set(lefts.map((r) => r.hex));
+    const rightDigests = new Set(rights.map((r) => r.hex));
 
     // A right bucket whose digest is on the left is shared, but it may sit
     // in a different place in the right tree. If its place differs, load it
     // and check it against its own place, so a malformed right tree cannot
     // pass by reusing left buckets.
-    const leftByDigest = new Map(lefts.map((r) => [toHex(r.digest), r]));
+    const leftByDigest = new Map(lefts.map((r) => [r.hex, r]));
     await Promise.all(
       rights.map(async (r) => {
-        const twin = leftByDigest.get(toHex(r.digest));
+        const twin = leftByDigest.get(r.hex);
         if (twin != null && !samePlace(twin, r)) {
           await load(rightBlockstore, r, options);
         }
@@ -206,7 +209,7 @@ export async function* diff(
     const [leftOnly, rightOnly] = await Promise.all([
       Promise.all(
         lefts
-          .filter((r) => !rightDigests.has(toHex(r.digest)))
+          .filter((r) => !rightDigests.has(r.hex))
           .map(async (r) => ({
             ref: r,
             bucket: await load(blockstore, r, options),
@@ -214,7 +217,7 @@ export async function* diff(
       ),
       Promise.all(
         rights
-          .filter((r) => !leftDigests.has(toHex(r.digest)))
+          .filter((r) => !leftDigests.has(r.hex))
           .map(async (r) => ({
             ref: r,
             bucket: await load(rightBlockstore, r, options),

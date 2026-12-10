@@ -25,7 +25,7 @@ const entryOf = (k: number, v: number) =>
   new DefaultEntry(numberToBytes(k), numberToBytes(v));
 const hex = (u: Uint8Array) => Buffer.from(u).toString("hex");
 
-/** A blockstore that records the options of each get and can abort after N. */
+/** A blockstore that records the options of each call and can abort after N gets. */
 class Watched extends MemoryBlockstore {
   gets = 0;
   signals: (AbortSignal | undefined)[] = [];
@@ -37,7 +37,18 @@ class Watched extends MemoryBlockstore {
     args[1]?.signal?.throwIfAborted();
     return super.get(...args);
   }
+  override has(...args: Parameters<MemoryBlockstore["has"]>) {
+    this.signals.push(args[1]?.signal);
+    return super.has(...args);
+  }
+  override put(...args: Parameters<MemoryBlockstore["put"]>) {
+    this.signals.push(args[2]?.signal);
+    return super.put(...args);
+  }
 }
+
+/** A blockstore that ignores signals: only prollipop's own checks can stop. */
+class Deaf extends MemoryBlockstore {}
 
 async function build(ids: number[], average = 4) {
   const blockstore = new Watched();
@@ -121,6 +132,135 @@ describe("abort signals", () => {
     expect(blockstore.signals.every((s) => s === controller.signal)).toBe(true);
   });
 
+  it("passes the signal to every read and write of every operation", async () => {
+    const { blockstore, tree } = await build(ids);
+    const controller = new AbortController();
+    const signal = controller.signal;
+    const other = cloneTree(tree);
+    blockstore.signals = [];
+    const checkAll = (what: string) => {
+      expect(blockstore.signals.length, what).toBeGreaterThan(0);
+      expect(
+        blockstore.signals.every((s) => s === signal),
+        what,
+      ).toBe(true);
+      blockstore.signals = [];
+    };
+    // mutate (its reads; the test stores the diffs itself, without a signal)
+    const diffs = await drain(
+      mutate(blockstore, other, [[entryOf(1000, 9), entryOf(1500, 9)]], {
+        signal,
+      }),
+    );
+    checkAll("mutate");
+    for (const d of diffs)
+      for (const [, a] of d.buckets)
+        if (a != null)
+          await MemoryBlockstore.prototype.put.call(
+            blockstore,
+            bucketDigestToCid(a.getAddressed().digest),
+            a.getAddressed().bytes,
+          );
+    blockstore.signals = [];
+    await drain(range(blockstore, tree, ["MIN_KEY", "MAX_KEY"], { signal }));
+    checkAll("range");
+    await drain(diff(blockstore, tree, other, undefined, { signal }));
+    checkAll("diff");
+    await drain(
+      merge(blockstore, cloneTree(tree), other, undefined, undefined, {
+        signal,
+      }),
+    );
+    checkAll("merge");
+    const local = new Watched();
+    await drain(
+      sync(local, createEmptyTree({ average: 4 }), other, blockstore, {
+        signal,
+      }),
+    );
+    expect(local.signals.length).toBeGreaterThan(0);
+    expect(local.signals.every((s) => s === signal)).toBe(true);
+    checkAll("sync");
+    await loadTree(
+      blockstore,
+      bucketDigestToCid(other.root.getAddressed().digest),
+      {
+        signal,
+      },
+    );
+    checkAll("loadTree");
+  });
+
+  it("stops between yields even when the blockstore ignores the signal", async () => {
+    const source = await build(ids);
+    const blockstore = new Deaf();
+    for await (const { cid, block } of source.blockstore.getAll())
+      await blockstore.put(cid, block);
+    const tree = source.tree;
+    const other = cloneTree(tree);
+    for await (const d of mutate(blockstore, other, [
+      Array.from({ length: 40 }, (_, i) => entryOf(i * 50, 5)),
+    ]))
+      for (const [, a] of d.buckets)
+        if (a != null)
+          await blockstore.put(
+            bucketDigestToCid(a.getAddressed().digest),
+            a.getAddressed().bytes,
+          );
+    const stopAfterFirst = async <T>(
+      make: (s: AbortSignal) => AsyncIterable<T>,
+    ) => {
+      const controller = new AbortController();
+      let n = 0;
+      await expect(
+        (async () => {
+          for await (const _ of make(controller.signal)) {
+            n++;
+            controller.abort(new Error("stop"));
+          }
+        })(),
+      ).rejects.toThrow("stop");
+      expect(n).toBe(1);
+    };
+    await stopAfterFirst((signal) =>
+      search(
+        blockstore,
+        tree,
+        [[numberToBytes(5)], [numberToBytes(900)], [numberToBytes(1900)]],
+        { signal },
+      ),
+    );
+    await stopAfterFirst((signal) =>
+      range(blockstore, tree, ["MIN_KEY", "MAX_KEY"], { signal }),
+    );
+    await stopAfterFirst((signal) =>
+      diff(blockstore, tree, other, undefined, { signal }),
+    );
+  });
+
+  it("aborting while mutate reads its input rejects and keeps the root", async () => {
+    const { tree, blockstore: source } = await build(ids);
+    const blockstore = new Deaf();
+    for await (const { cid, block } of source.getAll())
+      await blockstore.put(cid, block);
+    const root = hex(tree.root.getAddressed().digest);
+    for (const abortAt of [0, 1, 5]) {
+      const controller = new AbortController();
+      async function* updates() {
+        for (let b = 0; b < 10; b++) {
+          if (b === abortAt) controller.abort(new Error("stop"));
+          yield [entryOf(b * 150, 7)];
+        }
+      }
+      await expect(
+        drain(
+          mutate(blockstore, tree, updates(), { signal: controller.signal }),
+        ),
+      ).rejects.toThrow("stop");
+      expect(hex(tree.root.getAddressed().digest)).toBe(root);
+    }
+  });
+
   it("aborting mid-mutate yields nothing, keeps the root and closes the input", async () => {
     const { blockstore, tree } = await build(ids);
     const root = hex(tree.root.getAddressed().digest);
@@ -183,5 +323,45 @@ describe("abort signals", () => {
       drain(sync(local, target, source, remote, { signal: controller.signal })),
     ).rejects.toThrow("stop");
     expect(hex(target.root.getAddressed().digest)).toBe(before);
+  });
+  it("passes the signal when mutate drops levels from the old tree", async () => {
+    const { blockstore, tree } = await build(ids);
+    const other = cloneTree(tree);
+    const controller = new AbortController();
+    blockstore.signals = [];
+    await drain(
+      mutate(blockstore, other, [ids.slice(1).map((i) => numberToBytes(i))], {
+        signal: controller.signal,
+      }),
+    );
+    // the old levels above the new root are read to report them removed
+    expect(tree.root.level - other.root.level).toBeGreaterThanOrEqual(2);
+    expect(blockstore.signals.length).toBeGreaterThan(0);
+    expect(blockstore.signals.every((s) => s === controller.signal)).toBe(true);
+  });
+
+  it("passes the signal when diff checks a shared bucket in a new place", async () => {
+    const { blockstore, tree } = await build(ids);
+    // empty the third leaf: the fourth keeps its digest but moves (its range
+    // now starts at the second leaf's last key), so diff loads it to check it
+    const leaves = await drain(range(blockstore, tree, ["MIN_KEY", "MAX_KEY"]));
+    const other = cloneTree(tree);
+    for (const d of await drain(
+      mutate(blockstore, other, [leaves[2]!.map((e) => e.key)]),
+    ))
+      for (const [, a] of d.buckets)
+        if (a != null)
+          await MemoryBlockstore.prototype.put.call(
+            blockstore,
+            bucketDigestToCid(a.getAddressed().digest),
+            a.getAddressed().bytes,
+          );
+    const controller = new AbortController();
+    blockstore.signals = [];
+    await drain(
+      diff(blockstore, tree, other, undefined, { signal: controller.signal }),
+    );
+    expect(blockstore.signals.length).toBeGreaterThan(0);
+    expect(blockstore.signals.every((s) => s === controller.signal)).toBe(true);
   });
 });

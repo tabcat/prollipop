@@ -92,20 +92,23 @@ export const createEmptyBucket = (average: number): Bucket => {
 };
 
 /**
- * Fetches a bucket from the provided blockstore.
- *
- * @param blockstore
- * @param digest
- * @param expectedPrefix
- * @returns
- */
-/**
  * Options for a blockstore call, carrying the signal if there is one.
  */
 export const storeOptions = (
   options?: AbortOptions,
 ): { signal?: AbortSignal } =>
   options?.signal != null ? { signal: options.signal } : {};
+
+/**
+ * Fetches a bucket from the provided blockstore and checks it against its
+ * digest, context and, when given, its expected prefix and key range.
+ *
+ * @param blockstore
+ * @param digest
+ * @param context
+ * @param expected
+ * @param options - an abort signal, passed to the blockstore read
+ */
 
 export async function loadBucket(
   blockstore: Blockfetcher,
@@ -191,11 +194,15 @@ export async function loadChildren(
   );
 }
 
+const HEX = Array.from({ length: 256 }, (_, b) =>
+  b.toString(16).padStart(2, "0"),
+);
+
 /**
  * Lower-case hex of bytes, for keying buckets by digest.
  */
 export const toHex = (bytes: Uint8Array): string => {
   let s = "";
-  for (const b of bytes) s += b.toString(16).padStart(2, "0");
+  for (let i = 0; i < bytes.length; i++) s += HEX[bytes[i]!]!;
   return s;
 };

@@ -15,7 +15,6 @@ import { ProllyTreeDiff, diff } from "./diff.js";
 import { DefaultProllyTree } from "./impls.js";
 import {
   AbortOptions,
-  Await,
   AwaitIterable,
   Blockfetcher,
   Bucket,
@@ -275,22 +274,28 @@ export async function* sync(
     remoteBlockstore,
     options,
   )) {
-    const promises: Await<CID>[] = [];
-
-    for (const [_, s] of buckets) {
-      if (s != null) {
-        const cid = bucketDigestToCid(s.getAddressed().digest);
-        // has() may return a promise (networked and on-disk blockstores)
-        if (!(await blockstore.has(cid, storeOptions(options)))) {
-          promises.push(
-            blockstore.put(cid, s.getAddressed().bytes, storeOptions(options)),
-          );
-        }
+    const added = buckets.flatMap(([_, s]) => (s != null ? [s] : []));
+    // check what is missing before writing anything, so a failed check
+    // leaves no write running unobserved
+    const missing: Bucket[] = [];
+    for (const s of added) {
+      const cid = bucketDigestToCid(s.getAddressed().digest);
+      // has() may return a promise (networked and on-disk blockstores)
+      if (!(await blockstore.has(cid, storeOptions(options)))) {
+        missing.push(s);
       }
     }
 
-    if (promises.length > 0) {
-      yield await Promise.all(promises);
+    if (missing.length > 0) {
+      yield await Promise.all(
+        missing.map((s) =>
+          blockstore.put(
+            bucketDigestToCid(s.getAddressed().digest),
+            s.getAddressed().bytes,
+            storeOptions(options),
+          ),
+        ),
+      );
     }
   }
 

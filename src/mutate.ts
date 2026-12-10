@@ -700,7 +700,8 @@ async function countUntouched(
 
 /**
  * Applies updates to a tree and yields the entry and bucket diffs.
- * The tree's root is set to the new root after the last diff is yielded.
+ * The tree's root is set to the new root after the last diff is yielded:
+ * read every diff, since stopping early leaves `tree.root` at the old root.
  *
  * Updates must be sorted by key with at most one update per key, across all
  * the provided arrays. They are read as they arrive.
@@ -708,8 +709,9 @@ async function countUntouched(
  * @param blockstore - holds the tree's buckets
  * @param tree
  * @param updates
- * @param options - an abort signal; when it aborts, mutate rejects without
- * yielding and the tree is unchanged
+ * @param options - an abort signal; an abort before the first diff is
+ * yielded rejects and leaves the tree unchanged. Once diffs are being yielded
+ * all reads are done, and the signal is no longer checked.
  */
 export async function* mutate(
   blockstore: Blockfetcher,

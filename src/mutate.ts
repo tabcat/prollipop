@@ -12,12 +12,11 @@
  * The next level's updates are the differences between the windows' old and
  * new bucket entries.
  *
- * Buckets outside every window are never rebuilt: they pass
- * through unchanged, so they contribute nothing to diffs
- * or next-level updates. Apart from the path down to each
- * window and the gap-edge probes below, they are not loaded. When the root
- * level drops, the old buckets above the new root are loaded to report them
- * as removed. To find the root, the new size of a
+ * Buckets outside every window are never rebuilt: they pass through
+ * unchanged, so they contribute nothing to diffs or next-level updates. Apart
+ * from the path down to each window and the gap-edge probes below, they are
+ * not loaded. When the root level drops, the old buckets above the new root
+ * are loaded to report them as removed. To find the root, the new size of a
  * level is needed only up to 2; untouched buckets are counted by probing the
  * edges of the gaps between windows.
  *

@@ -1,7 +1,7 @@
 /**
  * The cursor contract mutate relies on: on every level, resetToKey and
- * skipToKey land on the bucket whose key range holds the key (the head if the key is past every
- * key), nextBucket moves to the next bucket, getBucketKeyRange gives the last
+ * skipToKey land on the bucket whose key range holds the key (the head if the
+ * key is past every key), nextBucket moves to the next bucket, getBucketKeyRange gives the last
  * key of the bucket before, and loaded buckets know if they are the level's
  * tail or head. Checked against the reference builder on random trees.
  */

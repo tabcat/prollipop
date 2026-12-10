@@ -35,7 +35,13 @@ import {
 } from "./utils.js";
 
 export { DEFAULT_CONCURRENCY } from "./diff.js";
-export type { DiffOptions } from "./diff.js";
+export type {
+  BucketDiff,
+  DiffOptions,
+  EntryDiff,
+  ProllyTreeDiff,
+} from "./diff.js";
+export type { Update } from "./mutate.js";
 export { diff, mutate };
 
 /**

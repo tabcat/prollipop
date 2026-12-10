@@ -23,6 +23,7 @@ export {
   getKeyRange,
   getRootLevel,
 } from "./internal.js";
+export type { CursorState } from "./internal.js";
 export { getCurrentLevel };
 
 export interface Cursor extends CursorState {}

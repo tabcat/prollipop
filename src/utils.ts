@@ -17,6 +17,8 @@ import {
   Prefix,
 } from "./interface.js";
 
+export type { Expected } from "./codec.js";
+
 /**
  * Returns the CID for a given bucket digest.
  *

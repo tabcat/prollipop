@@ -1,7 +1,9 @@
 import { spawn } from "node:child_process";
-import { appendFile, mkdir } from "node:fs/promises";
-import { dirname } from "node:path";
+import { appendFile, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { TEMP_ROOT_ENV } from "../helpers/level.js";
 import type { Line, Step, StepResult } from "./types.js";
 
 export const STEP_TIME_LIMIT_MS = 60_000;
@@ -67,10 +69,15 @@ interface Exit {
   timedOut: boolean;
 }
 
-const run = (args: string[], timeoutMs: number | undefined): Promise<Exit> =>
+const run = (
+  args: string[],
+  timeoutMs: number | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<Exit> =>
   new Promise((resolve, reject) => {
     const child = spawn(process.execPath, args, {
       stdio: ["ignore", "pipe", "pipe"],
+      env,
     });
     let stdout = "";
     let stderr = "";
@@ -143,17 +150,26 @@ export async function runRamp(
   const first = options.skipSteps ?? 0;
   const last = first + (options.maxSteps ?? steps.length);
   for (const step of steps.slice(first, last)) {
-    const exit = await run(
-      [
-        "--expose-gc",
-        `--max-old-space-size=${maxOldSpaceMB}`,
-        ...(options.nodeFlags ?? []),
-        script,
-        ramp,
-        JSON.stringify(step),
-      ],
-      killAfter,
-    );
+    // each step's temp stores go under its own dir, removed here even when
+    // the step was killed and could not clean up
+    const stepTmp = await mkdtemp(join(tmpdir(), "prollipop-bench-step-"));
+    let exit: Exit;
+    try {
+      exit = await run(
+        [
+          "--expose-gc",
+          `--max-old-space-size=${maxOldSpaceMB}`,
+          ...(options.nodeFlags ?? []),
+          script,
+          ramp,
+          JSON.stringify(step),
+        ],
+        killAfter,
+        { ...process.env, [TEMP_ROOT_ENV]: stepTmp },
+      );
+    } finally {
+      await rm(stepTmp, { recursive: true, force: true });
+    }
 
     if (exit.timedOut) {
       await record({ ramp, step, over: "time" });

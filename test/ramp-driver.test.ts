@@ -4,6 +4,7 @@
  * of heap, or a result over the time or RSS limit.
  */
 
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -52,6 +53,22 @@ describe("runRamp", () => {
   it("skips the first skipSteps steps", async () => {
     const lines = await runRamp("time", { script, skipSteps: 1, maxSteps: 1 });
     expect(lines.map((l) => l.step)).toEqual([{ n: 2 }]);
+  }, 20_000);
+
+  it("removes a killed step's temp dir", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ramp-driver-"));
+    const record = join(dir, "root.txt");
+    process.env["RAMP_TEST_RECORD"] = record;
+    try {
+      const lines = await runRamp("tmp", { script, killAfterMs: 1000 });
+      expect(lines.map((l) => l.over)).toEqual(["time"]);
+      const root = await readFile(record, "utf8");
+      expect(root).toContain("prollipop-bench-step-");
+      expect(existsSync(root)).toBe(false);
+    } finally {
+      delete process.env["RAMP_TEST_RECORD"];
+      await rm(dir, { recursive: true, force: true });
+    }
   }, 20_000);
 
   it("runs at most maxSteps steps and writes JSON lines", async () => {

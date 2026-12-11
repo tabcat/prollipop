@@ -6,6 +6,7 @@ const steps = {
   rss: [{ n: 1 }, { rss: 9000 }, { n: 3 }],
   slow: [{ n: 1 }, { ms: 70_000 }, { n: 3 }],
   fail: [{ n: 1 }, { fail: true }, { n: 3 }],
+  tmp: [{ record: process.env.RAMP_TEST_RECORD, sleep: 5000 }],
   grid: { grid: true, steps: [{ n: 1 }, { ms: 70_000 }, { n: 3 }] },
 };
 if (arg === "--list") {
@@ -13,6 +14,12 @@ if (arg === "--list") {
   process.exit(0);
 }
 const step = JSON.parse(arg);
+if (step.record) {
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  const root = process.env.PROLLIPOP_BENCH_TMP;
+  mkdirSync(`${root}/store`, { recursive: true });
+  writeFileSync(step.record, root);
+}
 if (step.sleep) await new Promise((r) => setTimeout(r, step.sleep));
 if (step.alloc) {
   const a = [];

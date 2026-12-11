@@ -99,6 +99,31 @@ describe("per-tree hashers", () => {
     );
   });
 
+  it("loadTree rejects a boundary hasher shorter than 4 bytes", async () => {
+    const a = new MemoryBlockstore();
+    const full: Hasher = { code: 0x99, digest: (b) => nobleSha512(b) };
+    const tree = createEmptyTree({ average: 8, boundaryHasher: full });
+    await build(a, tree);
+    const short: Hasher = {
+      code: 0x99,
+      digest: (b) => nobleSha512(b).subarray(0, 2),
+    };
+    await expect(
+      loadTree(a, tree.root.getAddressed().cid, { hashers: [short] }),
+    ).rejects.toThrow(RangeError);
+  });
+
+  it("rejects a hasher code that is not a uint32", () => {
+    for (const code of [-1, 1.5, 2 ** 40]) {
+      expect(() =>
+        createEmptyTree({ addressHasher: { code, digest: nobleSha512 } }),
+      ).toThrow(RangeError);
+      expect(() =>
+        createEmptyTree({ boundaryHasher: { code, digest: nobleSha512 } }),
+      ).toThrow(RangeError);
+    }
+  });
+
   it("rejects a boundary hasher shorter than 4 bytes", () => {
     expect(() =>
       createEmptyTree({

@@ -12,7 +12,12 @@ import {
   skipToKey,
 } from "./cursor/index.js";
 import { DiffOptions, ProllyTreeDiff, diff, sameSettings } from "./diff.js";
-import { resolveHasher, sha256, validateBoundaryHasher } from "./hashers.js";
+import {
+  resolveHasher,
+  sha256,
+  validateBoundaryHasher,
+  validateHasher,
+} from "./hashers.js";
 import { DefaultProllyTree } from "./impls.js";
 import {
   AbortOptions,
@@ -74,6 +79,7 @@ export interface CreateTreeOptions {
 export function createEmptyTree(options?: CreateTreeOptions): ProllyTree {
   const addressHasher = options?.addressHasher ?? sha256;
   const boundaryHasher = options?.boundaryHasher ?? sha256;
+  validateHasher(addressHasher);
   validateBoundaryHasher(boundaryHasher);
   return new DefaultProllyTree(
     createEmptyBucket(options?.average ?? DEFAULT_AVERAGE, {

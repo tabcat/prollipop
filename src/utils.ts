@@ -3,6 +3,8 @@ import { CID } from "multiformats/cid";
 import { concat } from "uint8arrays";
 import { decodeBucket, encodeBucket, Expected } from "./codec.js";
 import { compareKeys } from "./compare.js";
+import { BUCKET_VERSION } from "./constants.js";
+import { validateBoundaryHasher } from "./hashers.js";
 import { DefaultBucket, DefaultEntry } from "./impls.js";
 import {
   AbortOptions,
@@ -161,20 +163,28 @@ export async function loadRootBucket(
   options?: AbortOptions,
 ): Promise<[Bucket, TreeHashers]> {
   const bytes = await fetchBucket(blockstore, cid, options);
-  let mh: unknown;
+  let fields: { v?: unknown; mh?: unknown } | null = null;
   try {
-    mh = (decode(bytes) as { mh?: unknown } | null)?.mh;
+    fields = decode(bytes) as { v?: unknown; mh?: unknown } | null;
   } catch {
     // decodeBucket names the bucket when its bytes are not DAG-CBOR
   }
-  const hashers: TreeHashers = {
-    addressHasher,
-    // without a usable mh, decodeBucket rejects the bucket with its own error
-    boundaryHasher:
-      typeof mh === "number" && Number.isInteger(mh)
-        ? resolve(mh)
-        : addressHasher,
-  };
+  let boundaryHasher = addressHasher;
+  const { v, mh } = fields ?? {};
+  // otherwise decodeBucket rejects the bucket with its own error (an
+  // unsupported version, or an invalid bucket)
+  if (v === BUCKET_VERSION && typeof mh === "number" && Number.isInteger(mh)) {
+    try {
+      boundaryHasher = resolve(mh);
+    } catch (e) {
+      throw new Error(
+        `${(e as Error).message} (the boundary hash of root bucket ${cid}).`,
+        { cause: e },
+      );
+    }
+    validateBoundaryHasher(boundaryHasher);
+  }
+  const hashers: TreeHashers = { addressHasher, boundaryHasher };
   const bucket = decodeBucket(
     { bytes, cid },
     { isTail: true, isHead: true },

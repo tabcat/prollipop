@@ -33,10 +33,27 @@ export const resolveHasher = (
 };
 
 /**
- * Throws unless a boundary hasher yields at least the 4 bytes the boundary
- * check reads.
+ * Throws unless a hasher's code is a multihash code a bucket can carry: an
+ * integer from 0 to 2^32 - 1.
+ */
+export const validateHasher = (hasher: Hasher): void => {
+  if (
+    !Number.isInteger(hasher.code) ||
+    hasher.code < 0 ||
+    hasher.code > 2 ** 32 - 1
+  ) {
+    throw new RangeError(
+      `hasher code must be an integer from 0 to 2^32 - 1, got ${hasher.code}.`,
+    );
+  }
+};
+
+/**
+ * Throws unless a boundary hasher has a valid code and yields at least the 4
+ * bytes the boundary check reads.
  */
 export const validateBoundaryHasher = (hasher: Hasher): void => {
+  validateHasher(hasher);
   if (hasher.digest(new Uint8Array()).length < 4) {
     throw new RangeError("boundary hasher must yield at least 4 bytes.");
   }

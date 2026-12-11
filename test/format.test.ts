@@ -119,6 +119,32 @@ describe("bucket format", () => {
     );
   });
 
+  it("reports an unsupported version before resolving the root's mh", async () => {
+    const blockstore = new MemoryBlockstore();
+    const cid = await storeAs(blockstore, {
+      v: 2,
+      mh: 0x77,
+      level: 0,
+      average: 32,
+      entries: [],
+    });
+    await expect(loadTree(blockstore, cid)).rejects.toThrow(
+      "unsupported bucket version 2",
+    );
+  });
+
+  it("names the root when its boundary hasher is missing", async () => {
+    const blockstore = new MemoryBlockstore();
+    const tree = createEmptyTree({ average: 4, boundaryHasher: sha512 });
+    await build(blockstore, tree, 50);
+    const cid = tree.root.getAddressed().cid;
+    const error = await loadTree(blockstore, cid).catch((e: Error) => e);
+    expect((error as Error).message).toContain(
+      "no hasher for multihash code 0x13",
+    );
+    expect((error as Error).message).toContain(cid.toString());
+  });
+
   it("rejects a bucket whose mh differs from the tree's", async () => {
     const blockstore = new MemoryBlockstore();
     const tree = createEmptyTree({ average: 4 });

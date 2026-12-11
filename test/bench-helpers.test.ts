@@ -6,7 +6,9 @@
 import { MemoryBlockstore } from "blockstore-core/memory";
 import { CID } from "multiformats/cid";
 import { identity } from "multiformats/hashes/identity";
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { tempLevel } from "../bench/helpers/level.js";
 import { MeteredBlockstore } from "../bench/helpers/metered-blockstore.js";
@@ -111,6 +113,37 @@ describe("tempLevel", () => {
     await store.put(cidOf(1), new Uint8Array(1));
     expect(existsSync(path)).toBe(true);
     await close();
+    expect(existsSync(path)).toBe(false);
+  });
+
+  it("keepAs moves the store to a directory that is kept", async () => {
+    const { store, path, keepAs } = await tempLevel();
+    await store.put(cidOf(1), new Uint8Array(1));
+    const dest = path + "-kept";
+    try {
+      await keepAs(dest);
+      expect(existsSync(path)).toBe(false);
+      expect(existsSync(dest)).toBe(true);
+    } finally {
+      await rm(dest, { recursive: true, force: true });
+    }
+  });
+
+  it("removes its directory when the process exits without close", () => {
+    const script = `
+      const { tempLevel } = await import(${JSON.stringify(
+        new URL("../bench/helpers/level.ts", import.meta.url).href,
+      )});
+      const { path } = await tempLevel();
+      console.log(path);
+      process.exit(0);
+    `;
+    const path = execFileSync(
+      process.execPath,
+      ["--input-type=module", "-e", script],
+      { encoding: "utf8" },
+    ).trim();
+    expect(path).toContain("prollipop-bench-");
     expect(existsSync(path)).toBe(false);
   });
 });

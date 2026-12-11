@@ -51,6 +51,7 @@
     "test:watch": "vitest --config vitest.config.ts",
     "api-docs": "typedoc",
     "usage": "vitest test/usage.test.ts",
+    "bench": "vitest bench --run --config vitest.bench.config.ts",
     "ci": "pnpm build && pnpm lint && pnpm test && pnpm api-docs"
   },
   "prettier": {

@@ -504,16 +504,26 @@ describe("edge cases", () => {
     expect(await reachable(blockstore, tree)).toEqual(newSet);
   });
 
-  it("handles many small update batches quickly", async () => {
-    const blockstore = new MemoryBlockstore();
-    const tree = createEmptyTree({ average: 32 });
-    // removes of missing keys: no tree work, only update buffering
-    const batches = Array.from({ length: 100_000 }, (_, i) => [
-      numberToBytes(i),
-    ]);
-    const start = Date.now();
-    await apply(blockstore, tree, batches);
-    expect(Date.now() - start).toBeLessThan(5_000);
+  it("buffers many small update batches in linear time", async () => {
+    // removes of missing keys: no tree work, only update buffering. At 4x the
+    // batches, buffering that copies on every batch took about 20x as long
+    // and linear buffering about 6x. Comparing the two sizes keeps the check
+    // independent of how fast the machine is; the fastest of three runs
+    // keeps a GC pause from counting.
+    const time = async (n: number): Promise<number> => {
+      let best = Infinity;
+      for (let run = 0; run < 3; run++) {
+        const tree = createEmptyTree({ average: 32 });
+        const batches = Array.from({ length: n }, (_, i) => [numberToBytes(i)]);
+        const start = performance.now();
+        await apply(new MemoryBlockstore(), tree, batches);
+        best = Math.min(best, performance.now() - start);
+      }
+      return best;
+    };
+    const small = await time(25_000);
+    const large = await time(100_000);
+    expect(large / small).toBeLessThan(10);
   }, 60_000);
 
   it("builds large trees at average 2 (no level cap)", async () => {

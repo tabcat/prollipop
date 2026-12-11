@@ -1,9 +1,8 @@
-import { encode } from "@ipld/dag-cbor";
 import { Blockstore } from "interface-blockstore";
 import { DefaultEntry } from "../../src/impls.js";
 import type { Bucket, Entry } from "../../src/interface.js";
 import { referenceBuild } from "./reference.js";
-import { numberToBytes } from "./utils.js";
+import { numberToBytes, valueOf } from "./utils.js";
 
 /**
  * Builds a prolly-tree with the reference builder, stores its buckets and
@@ -31,7 +30,7 @@ export const createProllyTreeEntry = (
 ): Entry => {
   const key = numberToBytes(id);
   // make val unique to tree
-  const val = encode(id + -ids[0]! + ids[ids.length - 1]!);
+  const val = valueOf(id + -ids[0]! + ids[ids.length - 1]!);
   return new DefaultEntry(key, val);
 };
 

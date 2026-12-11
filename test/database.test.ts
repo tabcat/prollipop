@@ -1,7 +1,10 @@
 import { MemoryBlockstore } from "blockstore-core";
+import { CID } from "multiformats/cid";
+import { create as createMultihashDigest } from "multiformats/hashes/digest";
 import { describe, expect, it } from "vitest";
 import { Prollipop } from "../src/database.js";
-import { createEmptyTree } from "../src/index.js";
+import { DefaultEntry } from "../src/impls.js";
+import { createEmptyTree, loadTree, mutate, search } from "../src/index.js";
 
 describe("database", () => {
   it("puts and gets strings", async () => {
@@ -49,5 +52,69 @@ describe("database", () => {
 
     const result = await db.get("key");
     expect(result).toBeUndefined();
+  });
+
+  const newDb = async (blockstore: MemoryBlockstore): Promise<Prollipop> => {
+    const { cid, bytes } = createEmptyTree().root.getAddressed();
+    await blockstore.put(cid, bytes);
+    return new Prollipop(blockstore, cid);
+  };
+
+  const valueCid = async (db: Prollipop, key: string): Promise<CID> => {
+    const tree = await loadTree(db.blockstore, db.root);
+    for await (const [entry] of search(db.blockstore, tree, [
+      [new TextEncoder().encode(key)],
+    ])) {
+      if (entry != null && !(entry instanceof Uint8Array)) return entry.val;
+    }
+    throw new Error("not found");
+  };
+
+  it("stores a short value inline and a long one as its own block", async () => {
+    const blockstore = new MemoryBlockstore();
+    const db = await newDb(blockstore);
+    const short = "s".repeat(100);
+    const long = "l".repeat(300);
+    await db.put("short", short);
+    await db.put("long", long);
+
+    const s = await valueCid(db, "short");
+    expect(s.code).toBe(0x55);
+    expect(s.multihash.code).toBe(0x00);
+    const l = await valueCid(db, "long");
+    expect(l.code).toBe(0x55);
+    expect(l.multihash.code).toBe(0x12);
+    expect(await blockstore.has(l)).toBe(true);
+
+    expect(await db.get("short")).toBe(short);
+    expect(await db.get("long")).toBe(long);
+  });
+
+  it("get of a value block missing from the store names its CID", async () => {
+    const blockstore = new MemoryBlockstore();
+    const db = await newDb(blockstore);
+    await db.put("long", "l".repeat(300));
+    const l = await valueCid(db, "long");
+    await blockstore.delete(l);
+    await expect(db.get("long")).rejects.toThrow(l.toString());
+  });
+
+  it("get throws on a value CID with another codec", async () => {
+    const blockstore = new MemoryBlockstore();
+    const tree = createEmptyTree();
+    const other = CID.createV1(
+      0x71,
+      createMultihashDigest(0x00, new Uint8Array([1])),
+    );
+    for await (const { buckets } of mutate(blockstore, tree, [
+      [new DefaultEntry(new TextEncoder().encode("key"), other)],
+    ])) {
+      for (const [, a] of buckets) {
+        if (a != null)
+          await blockstore.put(a.getAddressed().cid, a.getAddressed().bytes);
+      }
+    }
+    const db = new Prollipop(blockstore, tree.root.getAddressed().cid);
+    await expect(db.get("key")).rejects.toThrow(other.toString());
   });
 });

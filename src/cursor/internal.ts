@@ -10,7 +10,7 @@ import {
   ProllyTree,
   TreeHashers,
 } from "../interface.js";
-import { childCid, loadBucket } from "../utils.js";
+import { loadBucket } from "../utils.js";
 
 interface CursorWriter {
   (state: CursorState, level: number): Await<void>;
@@ -205,7 +205,7 @@ export const moveDown = async (
 
   while (level < getCurrentLevel(state)) {
     const entry = getCurrentEntry(state);
-    const cid = childCid(entry, state.hashers);
+    const cid = entry.val;
     const bucket = getCurrentBucket(state);
 
     // previousBuckets runs from the root down, like currentBuckets

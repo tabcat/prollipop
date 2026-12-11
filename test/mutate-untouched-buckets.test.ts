@@ -12,13 +12,13 @@ import { createEmptyTree, mutate } from "../src/index.js";
 import type { ProllyTree } from "../src/interface.js";
 import { Update } from "../src/mutate.js";
 import { referenceBuild } from "./helpers/reference.js";
-import { numberToBytes } from "./helpers/utils.js";
+import { numberToBytes, valueOf } from "./helpers/utils.js";
 
 const hex = (u: Uint8Array) => Buffer.from(u).toString("hex");
 const id = (x: Uint8Array) =>
   new DataView(x.buffer, x.byteOffset, 4).getUint32(0);
 const entryOf = (k: number, v: number) =>
-  new DefaultEntry(numberToBytes(k), numberToBytes(v));
+  new DefaultEntry(numberToBytes(k), valueOf(v));
 const digests = (levels: ReturnType<typeof referenceBuild>) =>
   new Set(levels.flat().map((b) => hex(b.getAddressed().cid.multihash.digest)));
 

@@ -21,7 +21,7 @@ import { sha256 as sha256Hasher } from "../src/hashers.js";
 import { DefaultEntry, DefaultProllyTree } from "../src/impls.js";
 import type { Bucket } from "../src/interface.js";
 import { referenceBuild } from "./helpers/reference.js";
-import { numberToBytes } from "./helpers/utils.js";
+import { numberToBytes, valueOf } from "./helpers/utils.js";
 
 const hex = (u: Uint8Array) => Buffer.from(u).toString("hex");
 const mulberry32 = (seed: number) => () => {
@@ -54,7 +54,7 @@ describe("cursor contract", () => {
         const ids = Array.from({ length: n }, (_, i) => i * 3);
         const levels = referenceBuild(
           average,
-          ids.map((i) => new DefaultEntry(numberToBytes(i), numberToBytes(0))),
+          ids.map((i) => new DefaultEntry(numberToBytes(i), valueOf(0))),
         );
         const blockstore = new MemoryBlockstore();
         for (const b of levels.flat()) {

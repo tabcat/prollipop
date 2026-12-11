@@ -9,7 +9,7 @@ import {
 } from "../src/compare.js";
 import { Bucket, Entry } from "../src/interface.js";
 import { entry, noBytes } from "./helpers/constants.js";
-import { createEntry } from "./helpers/utils.js";
+import { createEntry, valueOf } from "./helpers/utils.js";
 
 describe("compare", () => {
   describe("composeComparators", () => {
@@ -64,11 +64,11 @@ describe("compare", () => {
           compareEntries(
             {
               key: new Uint8Array([1]),
-              val: new Uint8Array(1),
+              val: valueOf(1),
             },
             {
               key: new Uint8Array([2]),
-              val: new Uint8Array(),
+              val: valueOf(0),
             },
           ),
         ).to.equal(-1);
@@ -76,11 +76,11 @@ describe("compare", () => {
           compareEntries(
             {
               key: new Uint8Array([2]),
-              val: new Uint8Array(2),
+              val: valueOf(2),
             },
             {
               key: new Uint8Array([1]),
-              val: new Uint8Array(),
+              val: valueOf(0),
             },
           ),
         ).to.equal(1);
@@ -91,11 +91,11 @@ describe("compare", () => {
           compareEntries(
             {
               key: new Uint8Array([1]),
-              val: new Uint8Array(1),
+              val: valueOf(1),
             },
             {
               key: new Uint8Array([1]),
-              val: new Uint8Array(2),
+              val: valueOf(2),
             },
           ),
         ).to.equal(-1);
@@ -103,11 +103,11 @@ describe("compare", () => {
           compareEntries(
             {
               key: new Uint8Array([2]),
-              val: new Uint8Array(2),
+              val: valueOf(2),
             },
             {
               key: new Uint8Array([2]),
-              val: new Uint8Array(1),
+              val: valueOf(1),
             },
           ),
         ).to.equal(1);
@@ -118,11 +118,11 @@ describe("compare", () => {
           compareEntries(
             {
               key: new Uint8Array([1]),
-              val: new Uint8Array(1),
+              val: valueOf(1),
             },
             {
               key: new Uint8Array([1]),
-              val: new Uint8Array(1),
+              val: valueOf(1),
             },
           ),
         ).to.equal(0);
@@ -130,11 +130,11 @@ describe("compare", () => {
           compareEntries(
             {
               key: new Uint8Array([2]),
-              val: new Uint8Array(2),
+              val: valueOf(2),
             },
             {
               key: new Uint8Array([2]),
-              val: new Uint8Array(2),
+              val: valueOf(2),
             },
           ),
         ).to.equal(0);

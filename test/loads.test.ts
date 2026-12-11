@@ -13,10 +13,10 @@ import { DefaultEntry } from "../src/impls.js";
 import { cloneTree, createEmptyTree, loadTree, mutate } from "../src/index.js";
 import type { ProllyTree } from "../src/interface.js";
 import { Update } from "../src/mutate.js";
-import { numberToBytes, sha256Cid } from "./helpers/utils.js";
+import { numberToBytes, sha256Cid, valueOf } from "./helpers/utils.js";
 
 const entryOf = (k: number, v: number) =>
-  new DefaultEntry(numberToBytes(k), numberToBytes(v));
+  new DefaultEntry(numberToBytes(k), valueOf(v));
 
 class Counting extends MemoryBlockstore {
   gets = 0;
@@ -87,17 +87,17 @@ describe("diff rejects a child below its lower range bound", () => {
     const c = a + 1;
     const bs = new MemoryBlockstore();
     const store = async (bytes: Uint8Array) => {
-      const d = sha256(bytes);
-      await bs.put(sha256Cid(d), bytes);
-      return d;
+      const cid = sha256Cid(sha256(bytes));
+      await bs.put(cid, bytes);
+      return cid;
     };
     const X = await store(
       encode({
         average,
         level: 0,
         entries: [
-          [numberToBytes(x0), numberToBytes(0)],
-          [numberToBytes(a), numberToBytes(0)],
+          [numberToBytes(x0), valueOf(0)],
+          [numberToBytes(a), valueOf(0)],
         ],
       }),
     );
@@ -107,8 +107,8 @@ describe("diff rejects a child below its lower range bound", () => {
         average,
         level: 0,
         entries: [
-          [numberToBytes(x0), numberToBytes(0)],
-          [numberToBytes(c), numberToBytes(0)],
+          [numberToBytes(x0), valueOf(0)],
+          [numberToBytes(c), valueOf(0)],
         ],
       }),
     );

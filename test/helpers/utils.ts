@@ -21,12 +21,12 @@ export const bytesToNumber = (bytes: Uint8Array): number => {
 export const createKey = (id: number) => numberToBytes(id);
 
 export const createEntry = (id: number, val: number = 0) =>
-  new DefaultEntry(createKey(id), numberToBytes(val));
+  new DefaultEntry(createKey(id), valueOf(val));
 
 export const createEncodedEntry = (
   id: number,
   val: number = 0,
-): EncodedEntry => [numberToBytes(id), numberToBytes(val)];
+): EncodedEntry => [numberToBytes(id), valueOf(val)];
 
 /**
  * Creates a boundary entry on a requested level.
@@ -119,3 +119,23 @@ export const getBytes = async (
  */
 export const sha256Cid = (digest: Uint8Array): CID =>
   CID.createV1(0x71, createMultihashDigest(0x12, digest));
+
+/**
+ * A value CID holding `n`'s 4 bytes inline: an identity CID with the raw codec.
+ */
+export const valueOf = (n: number): CID =>
+  CID.createV1(0x55, createMultihashDigest(0x00, numberToBytes(n)));
+
+/**
+ * The number a {@link valueOf} CID holds.
+ */
+export const valueNum = (val: CID): number =>
+  bytesToNumber(val.multihash.digest);
+
+/**
+ * An encoded non-leaf entry: a key and a valid child link (dag-cbor, sha2-256).
+ */
+export const createEncodedChild = (id: number): EncodedEntry => [
+  numberToBytes(id),
+  sha256Cid(new Uint8Array(32).fill(id & 0xff)),
+];

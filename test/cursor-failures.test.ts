@@ -13,10 +13,10 @@ import {
 } from "../src/cursor/index.js";
 import { DefaultEntry } from "../src/impls.js";
 import { createEmptyTree, mutate } from "../src/index.js";
-import { numberToBytes } from "./helpers/utils.js";
+import { numberToBytes, valueOf } from "./helpers/utils.js";
 
 const entryOf = (k: number, v = 0) =>
-  new DefaultEntry(numberToBytes(k), numberToBytes(v));
+  new DefaultEntry(numberToBytes(k), valueOf(v));
 const num = (u: Uint8Array) =>
   new DataView(u.buffer, u.byteOffset, 4).getUint32(0);
 

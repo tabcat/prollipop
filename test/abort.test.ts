@@ -18,10 +18,10 @@ import {
   sync,
 } from "../src/index.js";
 import type { ProllyTree } from "../src/interface.js";
-import { numberToBytes } from "./helpers/utils.js";
+import { numberToBytes, valueOf } from "./helpers/utils.js";
 
 const entryOf = (k: number, v: number) =>
-  new DefaultEntry(numberToBytes(k), numberToBytes(v));
+  new DefaultEntry(numberToBytes(k), valueOf(v));
 const hex = (u: Uint8Array) => Buffer.from(u).toString("hex");
 
 /** A blockstore that records the options of each call and can abort after N gets. */

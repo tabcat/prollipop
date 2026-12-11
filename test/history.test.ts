@@ -7,6 +7,7 @@
 import { decode, encode } from "@ipld/dag-cbor";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { MemoryBlockstore } from "blockstore-core/memory";
+import { CID } from "multiformats/cid";
 import { describe, expect, it } from "vitest";
 import { createIsBoundary } from "../src/boundary.js";
 import { compareBytes } from "../src/compare.js";
@@ -25,14 +26,21 @@ import type { Bucket, Entry, ProllyTree } from "../src/interface.js";
 import { Update } from "../src/mutate.js";
 import { createBucket, loadBucket } from "../src/utils.js";
 import { referenceBuild, referenceEntryDiff } from "./helpers/reference.js";
-import { getBytes, numberToBytes, sha256Cid } from "./helpers/utils.js";
+import {
+  getBytes,
+  numberToBytes,
+  sha256Cid,
+  valueNum,
+  valueOf,
+} from "./helpers/utils.js";
 
 const hex = (u: Uint8Array) => Buffer.from(u).toString("hex");
 
-// root digests for ids 0..999 with values i % 7, at averages 4 and 32
+// root digests for ids 0..999 with values valueOf(i % 7), at averages 4 and
+// 32, from the reference builder
 const KNOWN_ROOTS: string[] = [
-  "8771ec23aa9a1ac682d5ece1d09deb3277f3288e51d5f3c737f3fa4e474a27bc",
-  "082b36eb30683efa007f1ac009596c9a2142519f9ec391a52b50fa98444f7c41",
+  "df97300a296e97e28ea1664c4615aba1ce7305e8eaa95eeb03e65890e03d1e3e",
+  "b9a02c56b2db5d6476666f0693f7897ecfb6f6a9d6a8e47a30eeb922b3a34e98",
 ];
 
 const mulberry32 = (seed: number) => () => {
@@ -44,7 +52,7 @@ const mulberry32 = (seed: number) => () => {
 };
 
 const entryOf = (k: number, v: number) =>
-  new DefaultEntry(numberToBytes(k), numberToBytes(v));
+  new DefaultEntry(numberToBytes(k), valueOf(v));
 
 /** Digests of every bucket reachable from the root, read from raw blocks. */
 async function reachable(
@@ -61,11 +69,11 @@ async function reachable(
     if (level === 0) return;
     const bytes = await getBytes(blockstore, sha256Cid(digest));
     const { entries } = decode(bytes) as {
-      entries: [Uint8Array, Uint8Array][];
+      entries: [Uint8Array, CID][];
     };
     for (const [, child] of entries) {
-      seen.add(hex(child));
-      await visit(child, level - 1);
+      seen.add(hex(child.multihash.digest));
+      await visit(child.multihash.digest, level - 1);
     }
   };
   await visit(stack[0]!, rootLevel);
@@ -177,17 +185,17 @@ async function runHistory(
     expect(
       applied.entryDiffs.map(([o, n]) => [
         o && hex(o.key),
-        o && hex(o.val),
+        o && hex(o.val.bytes),
         n && hex(n.key),
-        n && hex(n.val),
+        n && hex(n.val.bytes),
       ]),
       label,
     ).toEqual(
       referenceEntryDiff(before, after).map(([o, n]) => [
         o && hex(o.key),
-        o && hex(o.val),
+        o && hex(o.val.bytes),
         n && hex(n.key),
-        n && hex(n.val),
+        n && hex(n.val.bytes),
       ]),
     );
 
@@ -308,9 +316,9 @@ describe("edge cases", () => {
     const blockstore = new MemoryBlockstore();
     const average = 4;
     const store = async (bytes: Uint8Array) => {
-      const digest = sha256(bytes);
-      await blockstore.put(sha256Cid(digest), bytes);
-      return digest;
+      const cid = sha256Cid(sha256(bytes));
+      await blockstore.put(cid, bytes);
+      return cid;
     };
     const a = numberToBytes(1);
     const b = numberToBytes(2);
@@ -319,7 +327,7 @@ describe("edge cases", () => {
       encode({
         average,
         level: 0,
-        entries: [[numberToBytes(9), numberToBytes(0)]],
+        entries: [[numberToBytes(9), valueOf(0)]],
       }),
     );
     const y = await store(
@@ -562,9 +570,9 @@ describe("diff with separate and untrusted blockstores", () => {
     const blockstore = new MemoryBlockstore();
     const average = 4;
     const store = async (bytes: Uint8Array) => {
-      const digest = sha256(bytes);
-      await blockstore.put(sha256Cid(digest), bytes);
-      return digest;
+      const cid = sha256Cid(sha256(bytes));
+      await blockstore.put(cid, bytes);
+      return cid;
     };
     const a = numberToBytes(1);
     const b = numberToBytes(2);
@@ -572,7 +580,7 @@ describe("diff with separate and untrusted blockstores", () => {
       encode({
         average,
         level: 0,
-        entries: [[numberToBytes(9), numberToBytes(0)]],
+        entries: [[numberToBytes(9), valueOf(0)]],
       }),
     );
     const y = await store(
@@ -650,7 +658,7 @@ describe("sync with an untrusted source", () => {
     new DataView(k.buffer).setUint32(0, n);
     return k;
   };
-  const val = new Uint8Array([1]);
+  const val = valueOf(1);
   const b0 = createIsBoundary(sha256Hasher, AVG, 0);
   const b1 = createIsBoundary(sha256Hasher, AVG, 1);
   const put = async (bs: MemoryBlockstore, b: Bucket) => {
@@ -674,13 +682,13 @@ describe("sync with an untrusted source", () => {
       const lEntry = left.root.entries.at(-1)!;
       const L = await loadBucket(
         local,
-        sha256Cid(lEntry.val),
+        lEntry.val,
         { isTail: false, isHead: true },
         defaultHashers,
       );
       const C = await loadBucket(
         local,
-        sha256Cid(L.entries[0]!.val),
+        L.entries[0]!.val,
         { isTail: false, isHead: L.entries.length === 1 },
         defaultHashers,
       );
@@ -732,8 +740,8 @@ describe("sync with an untrusted source", () => {
           AVG,
           1,
           [
-            new DefaultEntry(x, Dx.getAddressed().cid.multihash.digest),
-            new DefaultEntry(c0, D.getAddressed().cid.multihash.digest),
+            new DefaultEntry(x, Dx.getAddressed().cid),
+            new DefaultEntry(c0, D.getAddressed().cid),
           ],
           { isTail: true, isHead: false },
           defaultHashers,
@@ -745,8 +753,8 @@ describe("sync with an untrusted source", () => {
           AVG,
           2,
           [
-            new DefaultEntry(c0, E.getAddressed().cid.multihash.digest),
-            new DefaultEntry(lEntry.key, L.getAddressed().cid.multihash.digest),
+            new DefaultEntry(c0, E.getAddressed().cid),
+            new DefaultEntry(lEntry.key, L.getAddressed().cid),
           ],
           { isTail: true, isHead: true },
           defaultHashers,
@@ -813,7 +821,7 @@ describe("diff matches the reference", () => {
           const model = new Map(
             left.entries.map((e) => [
               new DataView(e.key.buffer, e.key.byteOffset, 4).getUint32(0),
-              new DataView(e.val.buffer, e.val.byteOffset, 4).getUint32(0),
+              valueNum(e.val),
             ]),
           );
           for (let i = 0; i < 5; i++) {
@@ -842,9 +850,9 @@ describe("diff matches the reference", () => {
         const show = (ds: [Entry | null, Entry | null][]) =>
           ds.map(([o, n]) => [
             o && hex(o.key),
-            o && hex(o.val),
+            o && hex(o.val.bytes),
             n && hex(n.key),
-            n && hex(n.val),
+            n && hex(n.val.bytes),
           ]);
         expect(show(entryDiffs), label).toEqual(
           show(referenceEntryDiff(left.entries, right.entries)),
@@ -1068,7 +1076,7 @@ describe("windows around an untouched bucket", () => {
 });
 
 describe("known answers", () => {
-  // pins the format (closing rule, boundary hash, bucket bytes) for 4.0.0
+  // pins the format (closing rule, boundary hash, bucket bytes) for 5.0.0
   it("root digests of fixed trees", () => {
     const ids = Array.from({ length: 1000 }, (_, i) => i);
     const roots = [4, 32].map((average) =>

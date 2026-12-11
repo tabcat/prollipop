@@ -55,7 +55,7 @@ const checkMutate = async (
       tree1States.entries,
       tree2States.entries,
       (a: Entry, b: Entry) => compareBytes(a.key, b.key),
-      (a: Entry, b: Entry) => compareBytes(a.val, b.val) !== 0,
+      (a: Entry, b: Entry) => compareBytes(a.val.bytes, b.val.bytes) !== 0,
     ),
   );
   let expectedBucketDiffs = Array.from(
@@ -115,7 +115,7 @@ const checkMutate = async (
       tree2States.entries,
       tree1States.entries,
       (a: Entry, b: Entry) => compareBytes(a.key, b.key),
-      (a: Entry, b: Entry) => compareBytes(a.val, b.val) !== 0,
+      (a: Entry, b: Entry) => compareBytes(a.val.bytes, b.val.bytes) !== 0,
     ),
   );
   expectedBucketDiffs = Array.from(

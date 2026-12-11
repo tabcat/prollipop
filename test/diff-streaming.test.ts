@@ -10,17 +10,17 @@ import { DefaultEntry } from "../src/impls.js";
 import { createEmptyTree, mutate, sync } from "../src/index.js";
 import type { Entry, ProllyTree } from "../src/interface.js";
 import { referenceBuild, referenceEntryDiff } from "./helpers/reference.js";
-import { numberToBytes } from "./helpers/utils.js";
+import { numberToBytes, valueOf } from "./helpers/utils.js";
 
 const hex = (u: Uint8Array) => Buffer.from(u).toString("hex");
 const entryOf = (k: number, v = 0) =>
-  new DefaultEntry(numberToBytes(k), numberToBytes(v));
+  new DefaultEntry(numberToBytes(k), valueOf(v));
 const show = (ds: [Entry | null, Entry | null][]) =>
   ds.map(([o, n]) => [
     o && hex(o.key),
-    o && hex(o.val),
+    o && hex(o.val.bytes),
     n && hex(n.key),
-    n && hex(n.val),
+    n && hex(n.val.bytes),
   ]);
 
 /** Counts gets in flight; each get waits a tick so loads overlap. */

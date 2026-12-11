@@ -1,4 +1,7 @@
 import { MemoryBlockstore } from "blockstore-core";
+import { CID } from "multiformats/cid";
+import * as raw from "multiformats/codecs/raw";
+import { identity } from "multiformats/hashes/identity";
 import { describe, expect, it } from "vitest";
 import { diff } from "../src/diff.js";
 import { defaultHashers } from "../src/hashers.js";
@@ -50,9 +53,13 @@ describe("usage", () => {
     const key = new TextEncoder().encode("hello");
 
     /**
-     * So are values.
+     * Values are CIDs: links to other blocks, or small data inline as an
+     * identity CID (raw codec).
      */
-    const val = new TextEncoder().encode("world");
+    const val = CID.createV1(
+      raw.code,
+      identity.digest(new TextEncoder().encode("world")),
+    );
 
     /**
      * Entries are made up of a key and val.
@@ -129,7 +136,7 @@ describe("usage", () => {
            */
           found.push(entry);
           console.log(new TextDecoder().decode(entry.key));
-          console.log(new TextDecoder().decode(entry.val));
+          console.log(new TextDecoder().decode(entry.val.multihash.digest));
         } else {
           console.log(entry);
           /**

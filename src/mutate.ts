@@ -26,6 +26,7 @@
  */
 
 import { encode } from "@ipld/dag-cbor";
+import { CID } from "multiformats/cid";
 import { IsBoundary, closes, createIsBoundary } from "./boundary.js";
 import { ensureSortedKeysIterable } from "./common.js";
 import { compareBytes, compareKeys, sortBucketDiffs } from "./compare.js";
@@ -99,7 +100,7 @@ export const applyUpdate = (
     const updateEntry = new DefaultEntry(update.key, update.val);
 
     if (entry != null) {
-      if (compareBytes(entry.val, update.val) !== 0) {
+      if (compareBytes(entry.val.bytes, update.val.bytes) !== 0) {
         return [updateEntry, [entry, updateEntry]];
       } else {
         return [entry, null];
@@ -110,7 +111,10 @@ export const applyUpdate = (
   } else {
     // rm updates
     if (entry != null) {
-      if (isStrict(update) && compareBytes(entry.val, update.val) !== 0) {
+      if (
+        isStrict(update) &&
+        compareBytes(entry.val.bytes, update.val.bytes) !== 0
+      ) {
         return [entry, null];
       }
 
@@ -235,7 +239,7 @@ export function entryDiff(older: Entry[], newer: Entry[]): EntryDiff[] {
       diffs.push([null, n!]);
       j++;
     } else {
-      if (compareBytes(o!.val, n!.val) !== 0) {
+      if (compareBytes(o!.val.bytes, n!.val.bytes) !== 0) {
         diffs.push([o!, n!]);
       }
       i++;
@@ -356,17 +360,19 @@ class UpdateReader {
 }
 
 /**
- * Checks an update's shape: a key, or an entry (key and value), as bytes.
- * Buckets made from updates are not re-validated, so this is where a value
- * that is not bytes is caught.
+ * Checks an update's shape: a key (bytes), or an entry (key bytes and a CID
+ * value). Buckets made from updates are not re-validated, so this is where a
+ * malformed update is caught.
  */
 const checkUpdate = (update: Update): Update => {
   const key = update instanceof Uint8Array ? update : update?.key;
   const ok =
     key instanceof Uint8Array &&
-    (update instanceof Uint8Array || update.val instanceof Uint8Array);
+    (update instanceof Uint8Array || CID.asCID(update.val) != null);
   if (!ok) {
-    throw new TypeError("invalid update: key and value must be bytes.");
+    throw new TypeError(
+      "invalid update: key must be bytes and value must be a CID.",
+    );
   }
   return update;
 };

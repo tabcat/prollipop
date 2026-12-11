@@ -26,7 +26,7 @@ import {
   prefix,
 } from "./helpers/constants.js";
 import { oddTree, oddTreeState } from "./helpers/odd-tree.js";
-import { createEntry, createKey, sha256Cid } from "./helpers/utils.js";
+import { createEntry, createKey } from "./helpers/utils.js";
 
 vi.mock("../src/boundary.js");
 
@@ -50,7 +50,7 @@ describe("utils", () => {
   describe("getBucketEntry", () => {
     it("returns the entry for a given bucket", () => {
       expect(getBucketEntry(bucket)).to.deep.equal(
-        new DefaultEntry(entry.key, bucket.getAddressed().cid.multihash.digest),
+        new DefaultEntry(entry.key, bucket.getAddressed().cid),
       );
     });
 
@@ -152,7 +152,7 @@ describe("utils", () => {
       expect(
         await loadBucket(
           blockstore,
-          sha256Cid(oddTree.root.entries[2]!.val),
+          oddTree.root.entries[2]!.val,
           { isTail: false, isHead: true },
           defaultHashers,
         ),

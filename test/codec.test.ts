@@ -35,10 +35,12 @@ import {
 } from "./helpers/constants.js";
 import {
   createBoundaryEntry,
+  createEncodedChild,
   createEncodedEntry,
   createEntry,
   createKey,
   sha256Cid,
+  valueOf,
 } from "./helpers/utils.js";
 
 describe("codec", () => {
@@ -57,7 +59,8 @@ describe("codec", () => {
 
   describe("isEncodedEntry", () => {
     it("returns true for a valid encoded entry", () => {
-      expect(isEncodedEntry([noBytes, noBytes])).toBe(true);
+      expect(isEncodedEntry([noBytes, valueOf(0)])).toBe(true);
+      expect(isEncodedEntry([noBytes, noBytes])).toBe(false);
     });
 
     it("returns false for invalid encoded entry", () => {
@@ -435,7 +438,7 @@ describe("codec", () => {
       const bytes = encode({
         average: 2,
         level: 255,
-        entries: [encodedEntry, createEncodedEntry(1)],
+        entries: [createEncodedChild(0), createEncodedChild(1)],
       });
       expect(() =>
         decodeBucket(
@@ -543,8 +546,7 @@ describe("codec", () => {
               0x58,
               0x04,
               ...encodedEntry[0],
-              0x44,
-              ...encodedEntry[1],
+              ...encode(encodedEntry[1]),
             ),
           ),
         ],

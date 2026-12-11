@@ -35,7 +35,7 @@ export async function checkDiffs(
       states1.entries,
       states2.entries,
       (a: Entry, b: Entry) => compareBytes(a.key, b.key),
-      (a: Entry, b: Entry) => compareBytes(a.val, b.val) !== 0,
+      (a: Entry, b: Entry) => compareBytes(a.val.bytes, b.val.bytes) !== 0,
     ),
   );
   const expectedBucketDiffs = Array.from(

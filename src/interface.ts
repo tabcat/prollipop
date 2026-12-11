@@ -19,7 +19,11 @@ export interface AbortOptions {
 export type AwaitIterable<T> = Iterable<T> | AsyncIterable<T>;
 
 export type Key = Uint8Array;
-export type Val = Uint8Array;
+/**
+ * A value: a CID link. Inline data goes in an identity CID. Non-leaf entries
+ * hold the CID of the child bucket.
+ */
+export type Val = CID;
 
 export interface Entry {
   readonly key: Key;

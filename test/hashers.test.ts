@@ -18,13 +18,13 @@ import {
   sync,
 } from "../src/index.js";
 import { Entry, Hasher, ProllyTree } from "../src/interface.js";
-import { numberToBytes } from "./helpers/utils.js";
+import { numberToBytes, valueOf } from "./helpers/utils.js";
 
 const sha512: Hasher = { code: 0x13, digest: (bytes) => nobleSha512(bytes) };
 
 const ids = Array.from({ length: 2_000 }, (_, i) => i);
 const entryOf = (k: number): Entry =>
-  new DefaultEntry(numberToBytes(k), numberToBytes(k));
+  new DefaultEntry(numberToBytes(k), valueOf(k));
 
 const build = async (
   blockstore: MemoryBlockstore,

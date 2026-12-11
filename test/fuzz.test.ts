@@ -8,6 +8,7 @@
 
 import { decode } from "@ipld/dag-cbor";
 import { MemoryBlockstore } from "blockstore-core/memory";
+import { CID } from "multiformats/cid";
 import { describe, expect, it } from "vitest";
 import { compareBytes } from "../src/compare.js";
 import { diff } from "../src/diff.js";
@@ -25,7 +26,13 @@ import {
 import type { Entry, KeyLike, ProllyTree } from "../src/interface.js";
 import { Update } from "../src/mutate.js";
 import { referenceBuild, referenceEntryDiff } from "./helpers/reference.js";
-import { getBytes, numberToBytes, sha256Cid } from "./helpers/utils.js";
+import {
+  getBytes,
+  numberToBytes,
+  sha256Cid,
+  valueNum,
+  valueOf,
+} from "./helpers/utils.js";
 
 const ITERATIONS = Number(process.env["FUZZ_ITERATIONS"] ?? 0);
 const FIXED_SEED = process.env["FUZZ_SEED"];
@@ -41,7 +48,7 @@ const mulberry32 = (seed: number) => () => {
 const num = (u: Uint8Array) =>
   new DataView(u.buffer, u.byteOffset, 4).getUint32(0);
 const entryOf = (k: number, v: number) =>
-  new DefaultEntry(numberToBytes(k), numberToBytes(v));
+  new DefaultEntry(numberToBytes(k), valueOf(v));
 const sorted = (m: Map<number, number>) =>
   [...m.entries()].sort((a, b) => a[0] - b[0]).map(([k, v]) => entryOf(k, v));
 const digestsOf = (levels: ReturnType<typeof referenceBuild>) =>
@@ -49,7 +56,7 @@ const digestsOf = (levels: ReturnType<typeof referenceBuild>) =>
 const show = (ds: [Entry | null, Entry | null][]) =>
   ds.map(
     ([o, n]) =>
-      `${o ? num(o.key) + ":" + num(o.val) : "-"}>${n ? num(n.key) + ":" + num(n.val) : "-"}`,
+      `${o ? num(o.key) + ":" + valueNum(o.val) : "-"}>${n ? num(n.key) + ":" + valueNum(n.val) : "-"}`,
   );
 
 async function store(
@@ -78,11 +85,11 @@ async function reachable(bs: MemoryBlockstore, tree: ProllyTree) {
   const visit = async (digest: Uint8Array, level: number) => {
     if (level === 0) return;
     const { entries } = decode(await getBytes(bs, sha256Cid(digest))) as {
-      entries: [Uint8Array, Uint8Array][];
+      entries: [Uint8Array, CID][];
     };
     for (const [, child] of entries) {
-      seen.add(hex(child));
-      await visit(child, level - 1);
+      seen.add(hex(child.multihash.digest));
+      await visit(child.multihash.digest, level - 1);
     }
   };
   await visit(tree.root.getAddressed().cid.multihash.digest, tree.root.level);
@@ -162,8 +169,8 @@ function updatesFor(
   for (const u of updates) {
     if (u instanceof Uint8Array) model.delete(num(u));
     else if ("strict" in u) {
-      if (model.get(num(u.key)) === num(u.val)) model.delete(num(u.key));
-    } else model.set(num(u.key), num(u.val));
+      if (model.get(num(u.key)) === valueNum(u.val)) model.delete(num(u.key));
+    } else model.set(num(u.key), valueNum(u.val));
   }
   return updates;
 }
@@ -198,15 +205,15 @@ async function oneRun(seed: number) {
         "STEP",
         step,
         "before",
-        JSON.stringify(before.map((e) => [num(e.key), num(e.val)])),
+        JSON.stringify(before.map((e) => [num(e.key), valueNum(e.val)])),
         "updates",
         JSON.stringify(
           updates.map((u) =>
             u instanceof Uint8Array
               ? ["rm", num(u)]
               : "strict" in u
-                ? ["strict", num(u.key), num(u.val)]
-                : ["set", num(u.key), num(u.val)],
+                ? ["strict", num(u.key), valueNum(u.val)]
+                : ["set", num(u.key), valueNum(u.val)],
           ),
         ),
         "batches",
@@ -275,7 +282,8 @@ async function oneRun(seed: number) {
     expect(found.length, l).toBe(keys.length);
     found.forEach((r, i) => {
       const k = keys[i]!;
-      if (model.has(k)) expect("val" in r && num(r.val), l).toBe(model.get(k));
+      if (model.has(k))
+        expect("val" in r && valueNum(r.val), l).toBe(model.get(k));
       else expect(r instanceof Uint8Array, l).toBe(true);
     });
     const lo = Math.floor(rnd() * space);

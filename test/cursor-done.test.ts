@@ -10,10 +10,9 @@ import { createCursor, skipToKey } from "../src/cursor/index.js";
 import { DefaultEntry } from "../src/impls.js";
 import { createEmptyTree, mutate, range } from "../src/index.js";
 import type { ProllyTree } from "../src/interface.js";
-import { numberToBytes } from "./helpers/utils.js";
+import { numberToBytes, valueOf } from "./helpers/utils.js";
 
-const entryOf = (k: number) =>
-  new DefaultEntry(numberToBytes(k), numberToBytes(k));
+const entryOf = (k: number) => new DefaultEntry(numberToBytes(k), valueOf(k));
 
 async function build(ids: number[]): Promise<[MemoryBlockstore, ProllyTree]> {
   const bs = new MemoryBlockstore();

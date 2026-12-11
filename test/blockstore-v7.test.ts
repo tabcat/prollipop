@@ -10,10 +10,10 @@ import { describe, expect, it } from "vitest";
 import { DefaultEntry } from "../src/impls.js";
 import { createEmptyTree, loadTree, mutate, range } from "../src/index.js";
 import { Entry, ProllyTree } from "../src/interface.js";
-import { getBytes, numberToBytes } from "./helpers/utils.js";
+import { getBytes, numberToBytes, valueOf } from "./helpers/utils.js";
 
 const entryOf = (k: number): Entry =>
-  new DefaultEntry(numberToBytes(k), numberToBytes(k));
+  new DefaultEntry(numberToBytes(k), valueOf(k));
 
 const buildTree = async (
   blockstore: MemoryBlockstore,

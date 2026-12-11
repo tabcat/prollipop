@@ -56,7 +56,7 @@ export const compareKeys = (a: ComparableKey, b: ComparableKey): number => {
 export const compareEntries = (a: Entry, b: Entry): number =>
   composeComparators<Entry>(
     (a, b) => compareBytes(a.key, b.key),
-    (a, b) => compareBytes(a.val, b.val),
+    (a, b) => compareBytes(a.val.bytes, b.val.bytes),
   )(a, b);
 
 /**

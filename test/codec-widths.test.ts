@@ -8,7 +8,12 @@ import { describe, expect, it } from "vitest";
 import { decodeBucket, encodeBucket } from "../src/codec.js";
 import { MAX_UINT32 } from "../src/constants.js";
 import { defaultHashers } from "../src/hashers.js";
-import { createEncodedEntry, createEntry, sha256Cid } from "./helpers/utils.js";
+import {
+  createEncodedChild,
+  createEncodedEntry,
+  createEntry,
+  sha256Cid,
+} from "./helpers/utils.js";
 
 const cat = (...p: (Uint8Array | number[])[]) =>
   Uint8Array.from(p.flatMap((x) => [...x]));
@@ -28,7 +33,10 @@ describe("canonical header, every CBOR integer width", () => {
       const bytes = encode({
         average: 32,
         level,
-        entries: [createEncodedEntry(1), createEncodedEntry(2)],
+        entries:
+          level === 0
+            ? [createEncodedEntry(1), createEncodedEntry(2)]
+            : [createEncodedChild(1), createEncodedChild(2)],
       });
       expect(() =>
         decodeBucket(

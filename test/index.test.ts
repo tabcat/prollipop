@@ -22,7 +22,7 @@ import {
   tree,
 } from "./helpers/constants.js";
 import { oddTree, oddTreeEntries, oddTreeState } from "./helpers/odd-tree.js";
-import { createKey, getBytes } from "./helpers/utils.js";
+import { createKey, getBytes, valueOf } from "./helpers/utils.js";
 
 vi.mock("../src/boundary.js");
 
@@ -160,7 +160,7 @@ describe("index", () => {
     });
 
     it("accepts a choose function for handling key conflicts", async () => {
-      const entry2 = new DefaultEntry(key, new Uint8Array(32));
+      const entry2 = new DefaultEntry(key, valueOf(32));
       const tree2 = new DefaultProllyTree(
         createBucket(
           average,

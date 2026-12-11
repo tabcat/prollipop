@@ -105,7 +105,7 @@ export function referenceBuild(average: number, entries: Entry[]): Bucket[][] {
       (b) =>
         new DefaultEntry(
           b.entries[b.entries.length - 1]!.key,
-          b.getAddressed().cid.multihash.digest,
+          b.getAddressed().cid,
         ),
     );
     level++;
@@ -135,7 +135,7 @@ export function referenceEntryDiff(
       diffs.push([null, n!]);
       j++;
     } else {
-      if (compareBytes(o!.val, n!.val) !== 0) {
+      if (compareBytes(o!.val.bytes, n!.val.bytes) !== 0) {
         diffs.push([o!, n!]);
       }
       i++;

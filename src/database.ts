@@ -6,38 +6,40 @@
 
 import { Blockstore } from "interface-blockstore";
 import { CID } from "multiformats/cid";
+import { code as rawCode } from "multiformats/codecs/raw";
+import { create as createMultihashDigest } from "multiformats/hashes/digest";
+import { identity } from "multiformats/hashes/identity";
+import { concat } from "uint8arrays";
 import { loadTree, mutate, search } from "./index.js";
 import { Entry } from "./interface.js";
+import { storeOptions } from "./utils.js";
 
 /**
- * example usage:
- * 
+ * The longest value stored inline, as an identity CID. Helia and Kubo reject
+ * identity digests over 128 bytes by default.
+ */
+export const MAX_INLINE_VALUE = 128;
+
+/**
+ * A string key/value store on a prolly-tree. Values of up to
+ * {@link MAX_INLINE_VALUE} bytes are stored inline as identity CIDs with the
+ * raw codec; longer values are written as their own raw blocks.
+ *
  * ```
  * import { Prollipop } from "prollipop/database";
  * import { createEmptyTree } from "prollipop";
  * import { MemoryBlockstore } from "blockstore-core";
- * 
+ *
  * const blockstore = new MemoryBlockstore();
- * const emptyTree = createEmptyTree();
- * const { digest, bytes } = emptyTree.root.getAddressed();
-
- * blockstore.put(bucketDigestToCid(digest), bytes);
-
- * const db = new Prollipop(blockstore, bucketDigestToCid(digest));
-
- * console.log("new root", db.root);
-
+ * const { cid, bytes } = createEmptyTree().root.getAddressed();
+ * await blockstore.put(cid, bytes);
+ *
+ * const db = new Prollipop(blockstore, cid);
  * await db.put("key", "value");
-
  * console.log("new root", db.root);
-
- * const myValue = await db.get("key");
-
- * console.log("key", myValue);
-
+ * console.log("key", await db.get("key"));
  * ```
  */
-
 export class Prollipop {
   constructor(
     public readonly blockstore: Blockstore,
@@ -45,15 +47,27 @@ export class Prollipop {
   ) {}
 
   async put(key: string, value: string): Promise<void> {
-    const tree = await loadTree(this.blockstore, this.root);
-    const entry: Entry = {
-      key: new TextEncoder().encode(key),
-      val: new TextEncoder().encode(value),
-    };
-
     if (typeof value !== "string") {
       throw new Error("Value must be a string");
     }
+
+    const tree = await loadTree(this.blockstore, this.root);
+    const bytes = new TextEncoder().encode(value);
+    let val: CID;
+    if (bytes.length <= MAX_INLINE_VALUE) {
+      val = CID.createV1(rawCode, identity.digest(bytes));
+    } else {
+      val = CID.createV1(
+        rawCode,
+        createMultihashDigest(
+          tree.addressHasher.code,
+          tree.addressHasher.digest(bytes),
+        ),
+      );
+      await this.blockstore.put(val, bytes);
+    }
+
+    const entry: Entry = { key: new TextEncoder().encode(key), val };
 
     for await (const { buckets } of mutate(this.blockstore, tree, [[entry]])) {
       // awaited, so a failed put rejects here instead of leaving root
@@ -76,11 +90,29 @@ export class Prollipop {
     for await (const [entry] of search(this.blockstore, tree, [
       [new TextEncoder().encode(key)],
     ])) {
-      if (entry != null && "val" in entry && entry.val instanceof Uint8Array) {
-        return new TextDecoder().decode(entry.val);
+      if (entry != null && !(entry instanceof Uint8Array)) {
+        return new TextDecoder().decode(await this.#read(entry.val));
       }
     }
 
     return undefined;
+  }
+
+  async #read(val: CID): Promise<Uint8Array> {
+    if (val.code !== rawCode) {
+      throw new Error(`value ${val} is not a raw-codec CID.`);
+    }
+    if (val.multihash.code === identity.code) {
+      return val.multihash.digest;
+    }
+    const chunks: Uint8Array[] = [];
+    try {
+      for await (const chunk of this.blockstore.get(val, storeOptions())) {
+        chunks.push(chunk);
+      }
+    } catch (e) {
+      throw new Error(`Unable to read value ${val}.`, { cause: e });
+    }
+    return concat(chunks);
   }
 }

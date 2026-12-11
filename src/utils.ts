@@ -1,6 +1,4 @@
-import { code as cborCode } from "@ipld/dag-cbor";
 import { CID } from "multiformats/cid";
-import { create as createMultihashDigest } from "multiformats/hashes/digest";
 import { concat } from "uint8arrays";
 import { decodeBucket, encodeBucket, Expected } from "./codec.js";
 import { compareKeys } from "./compare.js";
@@ -30,20 +28,8 @@ export const getBucketEntry = (bucket: Bucket): Entry | null => {
     return null;
   }
 
-  return new DefaultEntry(
-    boundary.key,
-    bucket.getAddressed().cid.multihash.digest,
-  );
+  return new DefaultEntry(boundary.key, bucket.getAddressed().cid);
 };
-
-/**
- * The CID of the child a non-leaf entry points at.
- */
-export const childCid = (entry: Entry, hashers: TreeHashers): CID =>
-  CID.createV1(
-    cborCode,
-    createMultihashDigest(hashers.addressHasher.code, entry.val),
-  );
 
 export function getEntryRange(entries: Entry[]): KeyRange {
   return entries.length === 0
@@ -203,7 +189,7 @@ export async function loadChildren(
       const min = i === 0 ? rangeMin : entries[i - 1]!.key;
       const child = await loadBucket(
         blockstore,
-        childCid(entry, hashers),
+        entry.val,
         {
           isTail: isTail && i === 0,
           isHead: isHead && i === entries.length - 1,

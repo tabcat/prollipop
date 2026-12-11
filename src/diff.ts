@@ -32,7 +32,7 @@ import {
   TreeHashers,
 } from "./interface.js";
 import { entryDiff } from "./mutate.js";
-import { PlacedBucket, childCid, loadBucket, pushAll, toHex } from "./utils.js";
+import { PlacedBucket, loadBucket, pushAll, toHex } from "./utils.js";
 
 export type EntryDiff = Diff<Entry>;
 export type BucketDiff = ExclusiveDiff<Bucket>;
@@ -86,13 +86,12 @@ const rootRef = (root: Bucket): Ref => ({
 const childRefs = (
   bucket: Bucket,
   rangeMin: Ref["place"],
-  hashers: TreeHashers,
   { isTail, isHead }: Context = bucket.getContext(),
 ): Ref[] => {
   const entries = bucket.entries;
 
   return entries.map((entry, i) => {
-    const cid = childCid(entry, hashers);
+    const cid = entry.val;
     return {
       cid,
       hex: toHex(cid.bytes),
@@ -194,7 +193,7 @@ async function descend(
       concurrency,
     )) {
       passed.push(bucket);
-      pushAll(next, childRefs(bucket, ref.place, hashers));
+      pushAll(next, childRefs(bucket, ref.place));
     }
     frontier = next;
   }
@@ -313,8 +312,8 @@ export async function* diff(
       ([r]) => load(blockstore, r, hashers, options),
       concurrency,
     )) {
-      const twins = childRefs(bucket, twin.place, hashers, twin.context);
-      childRefs(bucket, r.place, hashers, r.context).forEach((c, i) => {
+      const twins = childRefs(bucket, twin.place, twin.context);
+      childRefs(bucket, r.place, r.context).forEach((c, i) => {
         if (!samePlace(c, twins[i]!)) nextMoved.push([c, twins[i]!]);
       });
     }
@@ -391,10 +390,7 @@ export async function* diff(
       if (l === 0) {
         pushAll(left ? pendingLeft : pendingRight, bucket.entries);
       } else {
-        pushAll(
-          left ? nextLefts : nextRights,
-          childRefs(bucket, ref.place, hashers),
-        );
+        pushAll(left ? nextLefts : nextRights, childRefs(bucket, ref.place));
       }
 
       if (++read % concurrency === 0) {

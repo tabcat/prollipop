@@ -7,10 +7,10 @@ import { describe, expect, it } from "vitest";
 import { DefaultEntry } from "../src/impls.js";
 import { createEmptyTree, mutate, sync } from "../src/index.js";
 import type { ProllyTree } from "../src/interface.js";
-import { numberToBytes } from "./helpers/utils.js";
+import { numberToBytes, valueOf } from "./helpers/utils.js";
 
 const entryOf = (k: number, v = 0) =>
-  new DefaultEntry(numberToBytes(k), numberToBytes(v));
+  new DefaultEntry(numberToBytes(k), valueOf(v));
 async function build(bs: MemoryBlockstore, n: number, average = 4) {
   const tree = createEmptyTree({ average });
   for await (const d of mutate(bs, tree, [

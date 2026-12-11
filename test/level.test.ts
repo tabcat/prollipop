@@ -20,10 +20,10 @@ import {
 } from "../src/index.js";
 import { Entry, ProllyTree } from "../src/interface.js";
 import { Update } from "../src/mutate.js";
-import { numberToBytes } from "./helpers/utils.js";
+import { numberToBytes, valueOf } from "./helpers/utils.js";
 
 const entryOf = (k: number): Entry =>
-  new DefaultEntry(numberToBytes(k), numberToBytes(k));
+  new DefaultEntry(numberToBytes(k), valueOf(k));
 
 const rootCid = (tree: ProllyTree) => tree.root.getAddressed().cid;
 

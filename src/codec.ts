@@ -8,11 +8,13 @@
  * - Bucket shape is valid.
  * - Bucket bytes are the canonical DAG-CBOR encoding and match their CID.
  * - Bucket entries have minimum length 0/1/2 for root (level 0)/non-root/root (level > 0), respectively.
- * - Entries are valid, sorted and non-duplicative.
+ * - Entries are valid, sorted and non-duplicative; values are CIDs, and a
+ *   non-leaf bucket's values are links to buckets of the same tree.
  * - Only the last entry closes the bucket (closing rule), and it must unless the bucket is a head.
  */
 
 import { code as cborCode, decode, encode } from "@ipld/dag-cbor";
+import { CID } from "multiformats/cid";
 import { IsBoundary, closes, createIsBoundary } from "./boundary.js";
 import { compareBytes, compareKeys } from "./compare.js";
 import { MAX_LEVEL, MAX_UINT32 } from "./constants.js";
@@ -23,6 +25,7 @@ import type {
   Bucket,
   Context,
   Entry,
+  Hasher,
   KeyRange,
   Prefix,
   TreeHashers,
@@ -39,13 +42,54 @@ export const isEntry = (e: any): e is Entry =>
   e !== null &&
   Object.keys(e).length === 2 &&
   e.key instanceof Uint8Array &&
-  e.val instanceof Uint8Array;
+  CID.asCID(e.val) != null;
 
 export const isEncodedEntry = (e: any): e is EncodedEntry =>
   Array.isArray(e) &&
   e.length === 2 &&
   e[0] instanceof Uint8Array &&
-  e[1] instanceof Uint8Array;
+  CID.asCID(e[1]) != null;
+
+const digestLengths = new WeakMap<Hasher, number>();
+
+/**
+ * The length of the digests a hasher yields, computed once per hasher.
+ */
+const digestLength = (hasher: Hasher): number => {
+  let length = digestLengths.get(hasher);
+  if (length == null) {
+    length = hasher.digest(new Uint8Array()).length;
+    digestLengths.set(hasher, length);
+  }
+  return length;
+};
+
+/**
+ * Throws unless every value of a non-leaf bucket is a link to a bucket of
+ * the same tree: CIDv1, dag-cbor, the tree's address hash and its digest
+ * length. Leaf values may be any CID.
+ */
+export const validateLinks = (
+  entries: Entry[],
+  level: number,
+  hashers: TreeHashers,
+): void => {
+  if (level === 0) return;
+  const { addressHasher } = hashers;
+  const length = digestLength(addressHasher);
+  for (const { val } of entries) {
+    if (
+      val.version !== 1 ||
+      val.code !== cborCode ||
+      val.multihash.code !== addressHasher.code ||
+      val.multihash.digest.length !== length
+    ) {
+      throw new TypeError(
+        `child link ${val} is not a dag-cbor CIDv1 with the tree's address hash.`,
+      );
+    }
+  }
+};
 
 export const isBucket = (b: any): b is EncodedBucket =>
   typeof b === "object" &&
@@ -255,6 +299,7 @@ export function encodeBucket(
     createIsBoundary(hashers.boundaryHasher, average, level),
     expected?.range,
   );
+  validateLinks(entries, level, hashers);
 
   const encodedBucket: EncodedBucket = {
     average,
@@ -370,8 +415,8 @@ export function decodeBucket(
   // map keys out of order), which would give one bucket two digests.
   // The strict decoder already rejects non-minimal integers and lengths,
   // indefinite lengths and duplicate keys, and entries are later required to
-  // be two byte strings each, so only the map header can differ from the
-  // canonical encoding.
+  // be a byte string and a CID each (a CID's varints have one byte form), so
+  // only the map header can differ from the canonical encoding.
   if (!isCanonicalHeader(addressed.bytes, decoded.level, decoded.average)) {
     throw new TypeError(`bucket ${name()} is not canonically encoded.`);
   }
@@ -394,6 +439,7 @@ export function decodeBucket(
       createIsBoundary(hashers.boundaryHasher, decoded.average, decoded.level),
       expected?.range,
     );
+    validateLinks(entries, decoded.level, hashers);
   } catch (e) {
     // name the bucket: these checks only see its entries
     throw new TypeError(

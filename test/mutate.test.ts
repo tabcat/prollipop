@@ -18,7 +18,7 @@ import {
   key,
 } from "./helpers/constants.js";
 import { oddTree, oddTreeEntries, oddTreeState } from "./helpers/odd-tree.js";
-import { createEntry, numberToBytes } from "./helpers/utils.js";
+import { createEntry, numberToBytes, valueOf } from "./helpers/utils.js";
 
 vi.mock("../src/boundary.js");
 
@@ -56,7 +56,7 @@ describe("mutate", () => {
       });
 
       it("returns [updateEntry, [entry, updateEntry]] if val differs", () => {
-        const update = { ...entry, val: new Uint8Array(1) };
+        const update = { ...entry, val: valueOf(1) };
         expect(applyUpdate(entry, update)).to.deep.equal([
           update,
           [entry, update],
@@ -76,14 +76,14 @@ describe("mutate", () => {
       });
 
       it("returns [entry, null] if val differs", () => {
-        const update = { ...entry, val: new Uint8Array(1), strict: true };
+        const update = { ...entry, val: valueOf(1), strict: true };
         expect(applyUpdate(entry, update)).to.deep.equal([entry, null]);
       });
     });
 
     describe("strict: false", () => {
       it("is a put, not a strict remove", () => {
-        const val = new Uint8Array(1);
+        const val = valueOf(1);
         const update = { ...entry, val, strict: false } as unknown as Update;
         const [next, diff] = applyUpdate(entry, update);
         expect(next?.val).to.deep.equal(val);

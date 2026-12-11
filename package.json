@@ -1,6 +1,6 @@
 {
   "name": "prollipop",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "description": "A modded Prolly-tree implementation in Typescript",
   "type": "module",
   "packageManager": "pnpm@9.15.9",
@@ -83,6 +83,7 @@
   },
   "devDependencies": {
     "blockstore-core": "^7.0.1",
+    "blockstore-level": "^4",
     "husky": "^9.1.7",
     "lint-staged": "^16.1.6",
     "prettier": "^3.6.2",

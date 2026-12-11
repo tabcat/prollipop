@@ -34,6 +34,8 @@ bucket bytes are canonical, and diffs are exact.
 
 `npm install prollipop`
 
+Requires blockstores implementing interface-blockstore v7 (Helia 7+, blockstore-level 4+, blockstore-core 7+). Trees written by 4.0.0 load unchanged.
+
 ## Build
 
 `pnpm install && pnpm build`

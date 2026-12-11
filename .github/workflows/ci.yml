@@ -20,13 +20,13 @@ jobs:
     #     # See supported Node.js release schedule at https://nodejs.org/en/about/releases/
 
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v4
     - name: Use PNPM
       uses: pnpm/action-setup@v3
     - name: Use Node
-      uses: actions/setup-node@v3
+      uses: actions/setup-node@v7
       with:
-        node-version: 20
+        node-version: 24
         cache: 'pnpm'
         cache-dependency-path: pnpm-lock.yaml
     - run: pnpm install

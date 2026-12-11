@@ -31,7 +31,7 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - name: Use PNPM
         uses: pnpm/action-setup@v3
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           # trusted publishing needs Node 22.14+ and npm 11.5.1+
           node-version: 24

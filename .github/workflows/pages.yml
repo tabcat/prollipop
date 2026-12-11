@@ -42,9 +42,9 @@ jobs:
       - name: Use PNPM
         uses: pnpm/action-setup@v3
       - name: Setup Node.js environment
-        uses: actions/setup-node@v4.0.2
+        uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 24
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
       - run: pnpm install

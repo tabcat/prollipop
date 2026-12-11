@@ -77,21 +77,40 @@ describe("interface-blockstore v7", () => {
     );
   });
 
+  it("names a missing bucket when an async get throws on first read", async () => {
+    const { root } = await buildTree(new MemoryBlockstore(), [1, 2, 3]);
+    const missing: Pick<Blockstore, "get"> = {
+      async *get() {
+        await Promise.resolve();
+        // interface-store's NotFoundError, recognized by name
+        throw Object.assign(new Error("block missing"), {
+          name: "NotFoundError",
+        });
+      },
+    };
+    await expect(loadTree(missing, root)).rejects.toThrow(
+      `Bucket not found in blockstore: ${root}.`,
+    );
+  });
+
   it("rejects a get that yields nothing", async () => {
     const { root } = await buildTree(new MemoryBlockstore(), [1, 2, 3]);
     const empty: Pick<Blockstore, "get"> = {
       async *get() {},
     };
-    await expect(loadTree(empty, root)).rejects.toThrow(root.toString());
+    await expect(loadTree(empty, root)).rejects.toThrow(
+      `bucket bytes do not match digest ${root}.`,
+    );
   });
 
   it("rejects with the signal's reason when aborted during a pending get", async () => {
     const { root } = await buildTree(new MemoryBlockstore(), [1, 2, 3]);
     const pending: Pick<Blockstore, "get"> = {
       async *get(_cid, options) {
+        // like blockstore-level: an abort surfaces as the store's own error
         await new Promise((_, reject) =>
           options?.signal?.addEventListener("abort", () =>
-            reject(options.signal!.reason),
+            reject(new Error("get failed")),
           ),
         );
       },

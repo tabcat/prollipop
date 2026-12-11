@@ -44,8 +44,8 @@
   },
   "scripts": {
     "prepublishOnly": "pnpm install && pnpm build",
-    "lint": "prettier src test --check",
-    "format": "prettier src test --write",
+    "lint": "prettier src test bench --check",
+    "format": "prettier src test bench --write",
     "build": "tsc",
     "test": "vitest --config vitest.config.ts --run",
     "test:watch": "vitest --config vitest.config.ts",

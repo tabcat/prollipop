@@ -30,6 +30,7 @@ import { CID } from "multiformats/cid";
 import { IsBoundary, closes, createIsBoundary } from "./boundary.js";
 import { ensureSortedKeysIterable } from "./common.js";
 import { compareBytes, compareKeys, sortBucketDiffs } from "./compare.js";
+import { BUCKET_VERSION } from "./constants.js";
 import {
   createCursor,
   getBucketKeyRange,
@@ -296,7 +297,10 @@ const madeBucket = (
   context: Context,
   hashers: TreeHashers,
 ): Bucket => {
+  const mh = hashers.boundaryHasher.code;
   const bytes = encode({
+    v: BUCKET_VERSION,
+    mh,
     average,
     level,
     entries: entries.map((e) => [e.key, e.val]),
@@ -308,6 +312,7 @@ const madeBucket = (
     entries,
     { bytes, cid: bucketCid(bytes, hashers.addressHasher) },
     context,
+    mh,
   );
 };
 
@@ -387,7 +392,10 @@ const virtualBucket = (
   entries: Entry[],
   hashers: TreeHashers,
 ): Bucket => {
+  const mh = hashers.boundaryHasher.code;
   const bytes = encode({
+    v: BUCKET_VERSION,
+    mh,
     average,
     level,
     entries: entries.map((e) => [e.key, e.val]),
@@ -399,6 +407,7 @@ const virtualBucket = (
     entries,
     { bytes, cid: bucketCid(bytes, hashers.addressHasher) },
     { isTail: true, isHead: true },
+    mh,
   );
 };
 

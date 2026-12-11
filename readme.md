@@ -34,7 +34,7 @@ bucket bytes are canonical, and diffs are exact.
 
 `npm install prollipop`
 
-Requires blockstores implementing interface-blockstore v7 (Helia 7+, blockstore-level 4+, blockstore-core 7+). Trees written by 4.0.0 load unchanged.
+Requires blockstores implementing interface-blockstore v7 (Helia 7+, blockstore-level 4+, blockstore-core 7+). Trees written by 4.0.0 do not load; rebuild them from their entries. Values are CIDs (use identity CIDs for small inline values), and every link in a bucket is a dag-cbor CID link, so IPLD tools see the whole tree.
 
 ## Build
 

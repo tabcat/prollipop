@@ -28,6 +28,8 @@ export const entries = [entry];
 export const encodedEntries: EncodedEntry[] = [encodedEntry];
 
 export const encodedBucket = {
+  v: 1,
+  mh: 0x12,
   average,
   level,
   entries: encodedEntries,
@@ -42,16 +44,22 @@ export const addressed = {
   bytes: bucketBytes,
   cid,
 };
-export const bucket = new DefaultBucket(average, level, entries, addressed, {
-  isTail: true,
-  isHead: true,
-});
+export const bucket = new DefaultBucket(
+  average,
+  level,
+  entries,
+  addressed,
+  { isTail: true, isHead: true },
+  0x12,
+);
 export const context = {
   isTail: true,
   isHead: true,
 };
 
 export const encodedEmptyBucket = {
+  v: 1,
+  mh: 0x12,
   average,
   level,
   entries: [],
@@ -71,6 +79,7 @@ export const emptyBucket = new DefaultBucket(
   [],
   emptyAddressed,
   { isTail: true, isHead: true },
+  0x12,
 );
 export const emptyContext = context;
 

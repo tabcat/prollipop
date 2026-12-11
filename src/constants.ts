@@ -6,3 +6,8 @@ export const MAX_UINT32 = 2 ** 32 - 1;
  * needs more than 2^254 entries to go past this level.
  */
 export const MAX_LEVEL = 255;
+
+/**
+ * The bucket format version written and accepted.
+ */
+export const BUCKET_VERSION = 1;

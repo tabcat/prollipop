@@ -29,7 +29,7 @@ import { mutate } from "./mutate.js";
 import {
   createEmptyBucket,
   getBucketBoundary,
-  loadBucket,
+  loadRootBucket,
   storeOptions,
   toKey,
 } from "./utils.js";
@@ -94,10 +94,6 @@ export interface LoadTreeOptions extends AbortOptions {
    * available.
    */
   hashers?: Hasher[] | undefined;
-  /**
-   * The tree's boundary hasher. Defaults to sha2-256.
-   */
-  boundaryHasher?: Hasher | undefined;
 }
 
 /**
@@ -113,21 +109,18 @@ export async function loadTree(
   root: CID,
   options?: LoadTreeOptions,
 ): Promise<ProllyTree> {
-  const addressHasher = resolveHasher(root.multihash.code, options?.hashers);
-  const boundaryHasher = options?.boundaryHasher ?? sha256;
-  validateBoundaryHasher(boundaryHasher);
-  const hashers = { addressHasher, boundaryHasher };
+  const resolve = (code: number) => resolveHasher(code, options?.hashers);
+  const [bucket, hashers] = await loadRootBucket(
+    blockstore,
+    root,
+    resolve(root.multihash.code),
+    resolve,
+    options,
+  );
   return new DefaultProllyTree(
-    await loadBucket(
-      blockstore,
-      root,
-      { isTail: true, isHead: true },
-      hashers,
-      undefined,
-      options,
-    ),
-    addressHasher,
-    boundaryHasher,
+    bucket,
+    hashers.addressHasher,
+    hashers.boundaryHasher,
   );
 }
 

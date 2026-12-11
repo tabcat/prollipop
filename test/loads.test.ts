@@ -93,6 +93,8 @@ describe("diff rejects a child below its lower range bound", () => {
     };
     const X = await store(
       encode({
+        v: 1,
+        mh: 0x12,
         average,
         level: 0,
         entries: [
@@ -104,6 +106,8 @@ describe("diff rejects a child below its lower range bound", () => {
     // Y repeats x0 (<= a): outside its range (a, c]
     const Y = await store(
       encode({
+        v: 1,
+        mh: 0x12,
         average,
         level: 0,
         entries: [
@@ -113,6 +117,8 @@ describe("diff rejects a child below its lower range bound", () => {
       }),
     );
     const rootBytes = encode({
+      v: 1,
+      mh: 0x12,
       average,
       level: 1,
       entries: [

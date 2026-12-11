@@ -1,3 +1,4 @@
+import { decode } from "@ipld/dag-cbor";
 import { CID } from "multiformats/cid";
 import { concat } from "uint8arrays";
 import { decodeBucket, encodeBucket, Expected } from "./codec.js";
@@ -10,6 +11,7 @@ import {
   ComparableKey,
   Context,
   Entry,
+  Hasher,
   KeyLike,
   KeyRange,
   Prefix,
@@ -74,7 +76,14 @@ export const createBucket = (
     hashers,
     expected,
   );
-  return new DefaultBucket(average, level, entries, addressed, context);
+  return new DefaultBucket(
+    average,
+    level,
+    entries,
+    addressed,
+    context,
+    hashers.boundaryHasher.code,
+  );
 };
 
 export const createEmptyBucket = (
@@ -129,12 +138,63 @@ export async function loadBucket(
   expected?: Expected,
   options?: AbortOptions,
 ): Promise<Bucket> {
+  // decodeBucket checks that the bytes match the CID
+  const bytes = await fetchBucket(blockstore, cid, options);
+  return decodeBucket({ bytes, cid }, context, hashers, expected);
+}
+
+/**
+ * Fetches and checks a tree's root bucket, taking the boundary hasher from
+ * the bucket's `mh` field (resolved with `resolve`).
+ *
+ * @param blockstore
+ * @param cid - the root bucket's CID
+ * @param addressHasher - the hasher of the CID's multihash
+ * @param resolve - the hasher for a multihash code
+ * @param options - an abort signal, passed to the blockstore read
+ */
+export async function loadRootBucket(
+  blockstore: Blockfetcher,
+  cid: CID,
+  addressHasher: Hasher,
+  resolve: (code: number) => Hasher,
+  options?: AbortOptions,
+): Promise<[Bucket, TreeHashers]> {
+  const bytes = await fetchBucket(blockstore, cid, options);
+  let mh: unknown;
+  try {
+    mh = (decode(bytes) as { mh?: unknown } | null)?.mh;
+  } catch {
+    // decodeBucket names the bucket when its bytes are not DAG-CBOR
+  }
+  const hashers: TreeHashers = {
+    addressHasher,
+    // without a usable mh, decodeBucket rejects the bucket with its own error
+    boundaryHasher:
+      typeof mh === "number" && Number.isInteger(mh)
+        ? resolve(mh)
+        : addressHasher,
+  };
+  const bucket = decodeBucket(
+    { bytes, cid },
+    { isTail: true, isHead: true },
+    hashers,
+  );
+  return [bucket, hashers];
+}
+
+/**
+ * Reads a bucket's bytes, naming the bucket when the read fails.
+ */
+async function fetchBucket(
+  blockstore: Blockfetcher,
+  cid: CID,
+  options?: AbortOptions,
+): Promise<Uint8Array> {
   options?.signal?.throwIfAborted();
 
-  let bytes: Uint8Array;
   try {
-    // decodeBucket checks that the bytes match the CID
-    bytes = await readBlock(blockstore, cid, options);
+    return await readBlock(blockstore, cid, options);
   } catch (e) {
     if (options?.signal?.aborted === true) {
       throw options.signal.reason;
@@ -150,10 +210,6 @@ export async function loadBucket(
       });
     }
   }
-
-  const bucket = decodeBucket({ bytes, cid }, context, hashers, expected);
-
-  return bucket;
 }
 
 /**

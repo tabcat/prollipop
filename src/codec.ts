@@ -17,7 +17,7 @@ import { code as cborCode, decode, encode } from "@ipld/dag-cbor";
 import { CID } from "multiformats/cid";
 import { IsBoundary, closes, createIsBoundary } from "./boundary.js";
 import { compareBytes, compareKeys } from "./compare.js";
-import { MAX_LEVEL, MAX_UINT32 } from "./constants.js";
+import { BUCKET_VERSION, MAX_LEVEL, MAX_UINT32 } from "./constants.js";
 import { bucketCid } from "./hashers.js";
 import { DefaultBucket, DefaultEntry } from "./impls.js";
 import type {
@@ -34,6 +34,8 @@ import type {
 export type EncodedEntry = [Entry["key"], Entry["val"]];
 
 export interface EncodedBucket extends Prefix {
+  v: number;
+  mh: number;
   entries: EncodedEntry[];
 }
 
@@ -94,7 +96,11 @@ export const validateLinks = (
 export const isBucket = (b: any): b is EncodedBucket =>
   typeof b === "object" &&
   b !== null &&
-  Object.keys(b).length === 3 &&
+  Object.keys(b).length === 5 &&
+  b.v === BUCKET_VERSION &&
+  Number.isInteger(b.mh) &&
+  b.mh >= 0 &&
+  b.mh <= MAX_UINT32 &&
   Number.isInteger(b.average) &&
   b.average >= 2 &&
   b.average < MAX_UINT32 &&
@@ -289,7 +295,8 @@ export function encodeBucket(
     validatePrefixExpected({ average, level }, expected.prefix);
   }
 
-  if (!isBucket({ average, level, entries: [] })) {
+  const mh = hashers.boundaryHasher.code;
+  if (!isBucket({ v: BUCKET_VERSION, mh, average, level, entries: [] })) {
     throw new TypeError("invalid bucket.");
   }
 
@@ -302,6 +309,8 @@ export function encodeBucket(
   validateLinks(entries, level, hashers);
 
   const encodedBucket: EncodedBucket = {
+    v: BUCKET_VERSION,
+    mh,
     average,
     level,
     entries: encodedEntries,
@@ -331,21 +340,28 @@ const textHead = (s: string): number[] => [
   ...Array.from(s, (c) => c.charCodeAt(0)),
 ];
 
+const V_KEY = textHead("v");
+const MH_KEY = textHead("mh");
 const LEVEL_KEY = textHead("level");
 const AVERAGE_KEY = textHead("average");
 const ENTRIES_KEY = textHead("entries");
 
 /**
  * Whether bytes start with the canonical DAG-CBOR header of a bucket:
- * a 3-entry map with keys in length-first order and minimal integers.
+ * a 5-entry map with keys in length-first order and minimal integers.
  */
 const isCanonicalHeader = (
   bytes: Uint8Array,
+  mh: number,
   level: number,
   average: number,
 ): boolean => {
   const header = [
-    0xa3,
+    0xa5,
+    ...V_KEY,
+    ...cborUint(BUCKET_VERSION),
+    ...MH_KEY,
+    ...cborUint(mh),
     ...LEVEL_KEY,
     ...cborUint(level),
     ...AVERAGE_KEY,
@@ -407,8 +423,21 @@ export function decodeBucket(
     });
   }
 
+  const version = (decoded as { v?: unknown } | null)?.v;
+  if (version !== BUCKET_VERSION) {
+    throw new TypeError(
+      `bucket ${name()} has unsupported bucket version ${String(version)}.`,
+    );
+  }
+
   if (!isBucket(decoded)) {
     throw new TypeError(`invalid bucket ${name()}.`);
+  }
+
+  if (decoded.mh !== hashers.boundaryHasher.code) {
+    throw new TypeError(
+      `bucket ${name()} boundary hash mismatch: 0x${decoded.mh.toString(16)}, the tree uses 0x${hashers.boundaryHasher.code.toString(16)}.`,
+    );
   }
 
   // DAG-CBOR decoders accept some non-canonical forms (floats for integers,
@@ -417,7 +446,14 @@ export function decodeBucket(
   // indefinite lengths and duplicate keys, and entries are later required to
   // be a byte string and a CID each (a CID's varints have one byte form), so
   // only the map header can differ from the canonical encoding.
-  if (!isCanonicalHeader(addressed.bytes, decoded.level, decoded.average)) {
+  if (
+    !isCanonicalHeader(
+      addressed.bytes,
+      decoded.mh,
+      decoded.level,
+      decoded.average,
+    )
+  ) {
     throw new TypeError(`bucket ${name()} is not canonically encoded.`);
   }
 
@@ -454,5 +490,6 @@ export function decodeBucket(
     entries,
     addressed,
     context,
+    decoded.mh,
   );
 }

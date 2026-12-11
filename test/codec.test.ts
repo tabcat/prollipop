@@ -268,6 +268,8 @@ describe("codec", () => {
         defaultHashers,
       );
       const bytes = encode({
+        v: 1,
+        mh: 0x12,
         average: 2,
         level,
         entries: [
@@ -429,13 +431,22 @@ describe("codec", () => {
         range: ["MIN_KEY", boundary.key],
       });
       expect(decodedBucket).toEqual(
-        new DefaultBucket(2, level, [first, boundary], addressed, context),
+        new DefaultBucket(
+          2,
+          level,
+          [first, boundary],
+          addressed,
+          context,
+          0x12,
+        ),
       );
     });
 
     it("accepts level 255 and average 2", () => {
       const context = { isTail: true, isHead: true };
       const bytes = encode({
+        v: 1,
+        mh: 0x12,
         average: 2,
         level: 255,
         entries: [createEncodedChild(0), createEncodedChild(1)],
@@ -451,7 +462,13 @@ describe("codec", () => {
 
     it("throws when average < 2", () => {
       const context = { isTail: true, isHead: true };
-      const bytes = encode({ average: 1, level: 0, entries: [encodedEntry] });
+      const bytes = encode({
+        v: 1,
+        mh: 0x12,
+        average: 1,
+        level: 0,
+        entries: [encodedEntry],
+      });
       expect(() =>
         decodeBucket(
           { bytes, cid: sha256Cid(sha256(bytes)) },
@@ -483,11 +500,14 @@ describe("codec", () => {
       return out;
     };
     const entriesCbor = encode([encodedEntry]);
+    // the v and mh fields, canonically encoded, as every bucket starts
+    const VM = cat(encode("v"), encode(1), encode("mh"), encode(0x12));
 
     it("throws when average is encoded as a float", () => {
       const context = { isTail: false, isHead: true };
       const bytes = cat(
-        Uint8Array.of(0xa3),
+        Uint8Array.of(0xa5),
+        VM,
         encode("level"),
         encode(0),
         encode("average"),
@@ -510,7 +530,8 @@ describe("codec", () => {
         [
           "non-minimal level",
           cat(
-            Uint8Array.of(0xa3),
+            Uint8Array.of(0xa5),
+            VM,
             encode("level"),
             Uint8Array.of(0x18, 0x00),
             encode("average"),
@@ -522,7 +543,8 @@ describe("codec", () => {
         [
           "non-minimal map length",
           cat(
-            Uint8Array.of(0xb8, 0x03),
+            Uint8Array.of(0xb8, 0x05),
+            VM,
             encode("level"),
             encode(0),
             encode("average"),
@@ -534,7 +556,8 @@ describe("codec", () => {
         [
           "non-minimal byte string length",
           cat(
-            Uint8Array.of(0xa3),
+            Uint8Array.of(0xa5),
+            VM,
             encode("level"),
             encode(0),
             encode("average"),
@@ -553,7 +576,8 @@ describe("codec", () => {
         [
           "indefinite-length entries array",
           cat(
-            Uint8Array.of(0xa3),
+            Uint8Array.of(0xa5),
+            VM,
             encode("level"),
             encode(0),
             encode("average"),
@@ -567,7 +591,8 @@ describe("codec", () => {
         [
           "half-float average",
           cat(
-            Uint8Array.of(0xa3),
+            Uint8Array.of(0xa5),
+            VM,
             encode("level"),
             encode(0),
             encode("average"),
@@ -579,14 +604,21 @@ describe("codec", () => {
         [
           "trailing byte",
           cat(
-            encode({ average: 32, level: 0, entries: [encodedEntry] }),
+            encode({
+              v: 1,
+              mh: 0x12,
+              average: 32,
+              level: 0,
+              entries: [encodedEntry],
+            }),
             Uint8Array.of(0),
           ),
         ],
         [
           "duplicate key",
           cat(
-            Uint8Array.of(0xa4),
+            Uint8Array.of(0xa6),
+            VM,
             encode("level"),
             encode(0),
             encode("level"),
@@ -643,7 +675,8 @@ describe("codec", () => {
     it("throws when map keys are not in canonical order", () => {
       const context = { isTail: false, isHead: true };
       const bytes = cat(
-        Uint8Array.of(0xa3),
+        Uint8Array.of(0xa5),
+        VM,
         encode("average"),
         encode(32),
         encode("level"),
@@ -682,6 +715,8 @@ describe("codec", () => {
 
     it("throws when level > MAX_LEVEL", () => {
       const bytes = encode({
+        v: 1,
+        mh: 0x12,
         average,
         level: MAX_LEVEL + 1,
         entries: [createEntry(1), createEntry(2)],
@@ -704,7 +739,7 @@ describe("codec", () => {
     });
 
     it("throws when root bucket level > 0 has less than two entries", () => {
-      const bytes = encode({ average, level: 1, entries: [] });
+      const bytes = encode({ v: 1, mh: 0x12, average, level: 1, entries: [] });
       const cid = sha256Cid(sha256(bytes));
 
       const context = { isTail: true, isHead: true };

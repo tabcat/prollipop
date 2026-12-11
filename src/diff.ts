@@ -6,13 +6,13 @@
  *
  * Both trees are first descended to the lower root's level; every bucket
  * passed on the way is a bucket diff. Then, at each level, a bucket whose
- * digest also appears on the other side is skipped with its whole subtree;
+ * CID also appears on the other side is skipped with its whole subtree;
  * the other buckets are bucket diffs, and their children are compared on the
  * level below. At level 0 the remaining entries are diffed directly.
  *
- * Digests are read from the parent entries, so a skipped bucket is loaded
+ * Child CIDs are read from the parent entries, so a skipped bucket is loaded
  * only when it sits in a different place in the right tree than on the left,
- * to check the right tree (skipping itself only looks at digests).
+ * to check the right tree (skipping itself only compares CIDs).
  *
  * Each level is read in key order with a bounded number of loads in flight,
  * and its diffs are yielded as they are found. This changes when diffs are

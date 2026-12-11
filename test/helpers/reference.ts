@@ -58,6 +58,8 @@ const referenceBucket = (
   isHead: boolean,
 ): Bucket => {
   const bytes = encode({
+    v: 1,
+    mh: 0x12,
     average,
     level,
     entries: entries.map((e) => [e.key, e.val]),
@@ -72,6 +74,7 @@ const referenceBucket = (
       cid: CID.createV1(0x71, createMultihashDigest(0x12, sha256(bytes))),
     },
     { isTail, isHead },
+    0x12,
   );
 };
 

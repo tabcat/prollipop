@@ -54,6 +54,16 @@ export interface Prefix {
 
 export interface Bucket extends Prefix {
   /**
+   * The bucket format version. Always 1.
+   */
+  readonly v: number;
+
+  /**
+   * The multihash code of the tree's boundary hasher.
+   */
+  readonly mh: number;
+
+  /**
    * Array of Entry that is sorted and non-duplicate by key.
    */
   readonly entries: Entry[];

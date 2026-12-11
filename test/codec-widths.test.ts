@@ -18,6 +18,8 @@ import {
 const cat = (...p: (Uint8Array | number[])[]) =>
   Uint8Array.from(p.flatMap((x) => [...x]));
 const E = encode([createEncodedEntry(1)]);
+// the v and mh fields, canonically encoded, as every bucket starts
+const VM = cat(encode("v"), encode(1), encode("mh"), encode(0x12));
 const ctx = { isTail: false, isHead: true };
 const root = { isTail: true, isHead: true };
 
@@ -31,6 +33,8 @@ describe("canonical header, every CBOR integer width", () => {
   for (const level of [0, 23, 24, 255]) {
     it(`round-trips level ${level}`, () => {
       const bytes = encode({
+        v: 1,
+        mh: 0x12,
         average: 32,
         level,
         entries:
@@ -54,7 +58,8 @@ describe("decoder-accepted non-canonical headers", () => {
     [
       "half-float level",
       cat(
-        [0xa3],
+        [0xa5],
+        VM,
         encode("level"),
         [0xf9, 0, 0],
         encode("average"),
@@ -66,7 +71,8 @@ describe("decoder-accepted non-canonical headers", () => {
     [
       "negative-zero level",
       cat(
-        [0xa3],
+        [0xa5],
+        VM,
         encode("level"),
         [0xf9, 0x80, 0],
         encode("average"),
@@ -78,13 +84,30 @@ describe("decoder-accepted non-canonical headers", () => {
     [
       "entries key first",
       cat(
-        [0xa3],
+        [0xa5],
+        VM,
         encode("entries"),
         E,
         encode("level"),
         encode(0),
         encode("average"),
         encode(32),
+      ),
+    ],
+    [
+      "mh key before v",
+      cat(
+        [0xa5],
+        encode("mh"),
+        encode(0x12),
+        encode("v"),
+        encode(1),
+        encode("level"),
+        encode(0),
+        encode("average"),
+        encode(32),
+        encode("entries"),
+        E,
       ),
     ],
   ];

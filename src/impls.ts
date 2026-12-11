@@ -1,3 +1,4 @@
+import { BUCKET_VERSION } from "./constants.js";
 import {
   Addressed,
   Bucket,
@@ -17,6 +18,7 @@ export class DefaultEntry implements Entry {
 export class DefaultBucket implements Bucket {
   #addressed: Addressed;
   #context: Context;
+  readonly v = BUCKET_VERSION;
 
   constructor(
     readonly average: number,
@@ -24,6 +26,7 @@ export class DefaultBucket implements Bucket {
     readonly entries: Entry[],
     addressed: Addressed,
     context: Context,
+    readonly mh: number,
   ) {
     this.#addressed = addressed;
     this.#context = context;

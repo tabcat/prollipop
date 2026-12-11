@@ -39,8 +39,8 @@ const hex = (u: Uint8Array) => Buffer.from(u).toString("hex");
 // root digests for ids 0..999 with values valueOf(i % 7), at averages 4 and
 // 32, from the reference builder
 const KNOWN_ROOTS: string[] = [
-  "df97300a296e97e28ea1664c4615aba1ce7305e8eaa95eeb03e65890e03d1e3e",
-  "b9a02c56b2db5d6476666f0693f7897ecfb6f6a9d6a8e47a30eeb922b3a34e98",
+  "0eedf2458c3c37ad1bf536b15e4c05117d22b33fbe7fdf39412b7a49042b56bb",
+  "201a6970874f1e0dfd399ce97112e68b4949b6a5cb46e0dc807b93cc00c5dabe",
 ];
 
 const mulberry32 = (seed: number) => () => {
@@ -325,15 +325,25 @@ describe("edge cases", () => {
     // X claims a key outside its range (MIN_KEY, a]
     const x = await store(
       encode({
+        v: 1,
+        mh: 0x12,
         average,
         level: 0,
         entries: [[numberToBytes(9), valueOf(0)]],
       }),
     );
     const y = await store(
-      encode({ average, level: 0, entries: [[b, numberToBytes(0)]] }),
+      encode({
+        v: 1,
+        mh: 0x12,
+        average,
+        level: 0,
+        entries: [[b, numberToBytes(0)]],
+      }),
     );
     const rootBytes = encode({
+      v: 1,
+      mh: 0x12,
       average,
       level: 1,
       entries: [
@@ -578,15 +588,25 @@ describe("diff with separate and untrusted blockstores", () => {
     const b = numberToBytes(2);
     const x = await store(
       encode({
+        v: 1,
+        mh: 0x12,
         average,
         level: 0,
         entries: [[numberToBytes(9), valueOf(0)]],
       }),
     );
     const y = await store(
-      encode({ average, level: 0, entries: [[b, numberToBytes(0)]] }),
+      encode({
+        v: 1,
+        mh: 0x12,
+        average,
+        level: 0,
+        entries: [[b, numberToBytes(0)]],
+      }),
     );
     const rootBytes = encode({
+      v: 1,
+      mh: 0x12,
       average,
       level: 1,
       entries: [

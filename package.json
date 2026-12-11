@@ -52,6 +52,7 @@
     "api-docs": "typedoc",
     "usage": "vitest test/usage.test.ts",
     "bench": "vitest bench --run --config vitest.bench.config.ts",
+    "bench:ramp": "pnpm build && node dist/bench/ramp/main.js",
     "ci": "pnpm build && pnpm lint && pnpm test && pnpm api-docs"
   },
   "prettier": {

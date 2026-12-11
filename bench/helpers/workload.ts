@@ -1,6 +1,7 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import type { Blockstore } from "interface-blockstore";
 import { CID } from "multiformats/cid";
+import { create as createDigest } from "multiformats/hashes/digest";
 import { identity } from "multiformats/hashes/identity";
 import { DefaultEntry } from "../../src/impls.js";
 import { createEmptyTree, mutate } from "../../src/index.js";
@@ -60,10 +61,29 @@ export const valueOf = (i: number, size = 32): CID => {
   return CID.createV1(RAW, identity.digest(bytes));
 };
 
+/**
+ * A value linked to its own block for number `i`: a raw CID of the sha2-256
+ * of `size` bytes (the block itself is not stored).
+ */
+export const linkedValueOf = (i: number, size = 32): CID => {
+  const bytes = new Uint8Array(size);
+  new DataView(bytes.buffer).setUint32(0, i >>> 0);
+  return CID.createV1(RAW, createDigest(0x12, sha256(bytes)));
+};
+
 export interface EntryOptions {
   keySize?: number;
   valueSize?: number;
+  /**
+   * Values linked to their own blocks instead of inline.
+   */
+  linked?: boolean;
 }
+
+const valueFor = (i: number, options: EntryOptions): CID =>
+  options.linked
+    ? linkedValueOf(i, options.valueSize)
+    : valueOf(i, options.valueSize);
 
 /**
  * Entries for key numbers, sorted by key.
@@ -75,11 +95,7 @@ export const entriesOf = (
   [...keyNumbers]
     .sort((a, b) => a - b)
     .map(
-      (k) =>
-        new DefaultEntry(
-          keyOf(k, options.keySize),
-          valueOf(k, options.valueSize),
-        ),
+      (k) => new DefaultEntry(keyOf(k, options.keySize), valueFor(k, options)),
     );
 
 type Store = Pick<Blockstore, "get" | "put">;
@@ -180,7 +196,7 @@ export const edits = (
   options: EntryOptions = {},
 ): Update[] => {
   const entry = (k: number, v: number): Entry =>
-    new DefaultEntry(keyOf(k, options.keySize), valueOf(v, options.valueSize));
+    new DefaultEntry(keyOf(k, options.keySize), valueFor(v, options));
 
   if (pattern === "append") {
     return Array.from({ length: count }, (_, i) => entry(2 * n + i, 2 * n + i));

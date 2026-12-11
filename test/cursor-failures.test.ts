@@ -13,7 +13,6 @@ import {
 } from "../src/cursor/index.js";
 import { DefaultEntry } from "../src/impls.js";
 import { createEmptyTree, mutate } from "../src/index.js";
-import { bucketDigestToCid } from "../src/utils.js";
 import { numberToBytes } from "./helpers/utils.js";
 
 const entryOf = (k: number, v = 0) =>
@@ -40,11 +39,7 @@ async function build(bs: MemoryBlockstore, n: number, average = 4) {
     Array.from({ length: n }, (_, i) => entryOf(i * 2)),
   ]))
     for (const [, a] of d.buckets)
-      if (a)
-        await bs.put(
-          bucketDigestToCid(a.getAddressed().digest),
-          a.getAddressed().bytes,
-        );
+      if (a) await bs.put(a.getAddressed().cid, a.getAddressed().bytes);
   return tree;
 }
 

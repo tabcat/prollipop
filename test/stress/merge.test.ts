@@ -9,7 +9,7 @@ import {
 } from "../../src/cursor/index.js";
 import { cloneTree, merge } from "../../src/index.js";
 import { Entry } from "../../src/interface.js";
-import { bucketDigestToCid, toKey } from "../../src/utils.js";
+import { toKey } from "../../src/utils.js";
 import { blockstore } from "../helpers/constants.js";
 import { trees } from "./trees.js";
 
@@ -27,8 +27,8 @@ const checkMerge = async (
   for await (const diff of merge(blockstore, clone1, tree2)) {
     for (const [_, added] of diff.buckets) {
       if (added) {
-        const { digest, bytes } = added.getAddressed();
-        blockstore.put(bucketDigestToCid(digest), bytes);
+        const { cid, bytes } = added.getAddressed();
+        blockstore.put(cid, bytes);
       }
     }
   }

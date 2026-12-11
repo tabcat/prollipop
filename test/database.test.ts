@@ -2,14 +2,12 @@ import { MemoryBlockstore } from "blockstore-core";
 import { describe, expect, it } from "vitest";
 import { Prollipop } from "../src/database.js";
 import { createEmptyTree } from "../src/index.js";
-import { bucketDigestToCid } from "../src/utils.js";
 
 describe("database", () => {
   it("puts and gets strings", async () => {
     const blockstore = new MemoryBlockstore();
     const emptyTree = createEmptyTree();
-    const { digest, bytes } = emptyTree.root.getAddressed();
-    const cid = bucketDigestToCid(digest);
+    const { cid, bytes } = emptyTree.root.getAddressed();
     blockstore.put(cid, bytes);
 
     const db = new Prollipop(blockstore, cid);
@@ -32,8 +30,7 @@ describe("database", () => {
       }
     }
     const blockstore = new Failing();
-    const { digest, bytes } = createEmptyTree().root.getAddressed();
-    const cid = bucketDigestToCid(digest);
+    const { cid, bytes } = createEmptyTree().root.getAddressed();
     await blockstore.put(cid, bytes);
 
     const db = new Prollipop(blockstore, cid);
@@ -45,8 +42,7 @@ describe("database", () => {
   it("get returns undefined if the key does not exist", async () => {
     const blockstore = new MemoryBlockstore();
     const emptyTree = createEmptyTree();
-    const { digest, bytes } = emptyTree.root.getAddressed();
-    const cid = bucketDigestToCid(digest);
+    const { cid, bytes } = emptyTree.root.getAddressed();
     blockstore.put(cid, bytes);
 
     const db = new Prollipop(blockstore, cid);

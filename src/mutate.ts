@@ -26,7 +26,6 @@
  */
 
 import { encode } from "@ipld/dag-cbor";
-import { sha256 } from "@noble/hashes/sha2.js";
 import { IsBoundary, closes, createIsBoundary } from "./boundary.js";
 import { ensureSortedKeysIterable } from "./common.js";
 import { compareBytes, compareKeys, sortBucketDiffs } from "./compare.js";
@@ -39,6 +38,7 @@ import {
   skipToKey,
 } from "./cursor/index.js";
 import { BucketDiff, EntryDiff, ProllyTreeDiff } from "./diff.js";
+import { bucketCid } from "./hashers.js";
 import { DefaultBucket, DefaultEntry } from "./impls.js";
 import {
   AbortOptions,
@@ -50,6 +50,7 @@ import {
   Entry,
   Key,
   ProllyTree,
+  TreeHashers,
 } from "./interface.js";
 import {
   PlacedBucket,
@@ -289,6 +290,7 @@ const madeBucket = (
   level: number,
   entries: Entry[],
   context: Context,
+  hashers: TreeHashers,
 ): Bucket => {
   const bytes = encode({
     average,
@@ -300,7 +302,7 @@ const madeBucket = (
     average,
     level,
     entries,
-    { bytes, digest: sha256(bytes) },
+    { bytes, cid: bucketCid(bytes, hashers.addressHasher) },
     context,
   );
 };
@@ -377,6 +379,7 @@ const virtualBucket = (
   average: number,
   level: number,
   entries: Entry[],
+  hashers: TreeHashers,
 ): Bucket => {
   const bytes = encode({
     average,
@@ -388,7 +391,7 @@ const virtualBucket = (
     average,
     level,
     entries,
-    { bytes, digest: sha256(bytes) },
+    { bytes, cid: bucketCid(bytes, hashers.addressHasher) },
     { isTail: true, isHead: true },
   );
 };
@@ -541,15 +544,19 @@ interface LevelSummary {
  * @param average
  * @param level
  * @param reader - updates for the level, sorted by key, unique per key
+ * @param hashers - the tree's hashers
  */
 async function* rebuildLevel(
   source: LevelSource,
   average: number,
   level: number,
   reader: UpdateReader,
+  hashers: TreeHashers,
   signal?: AbortSignal,
 ): AsyncGenerator<WindowResult, LevelSummary> {
-  const isBoundary = memoBoundary(createIsBoundary(average, level));
+  const isBoundary = memoBoundary(
+    createIsBoundary(hashers.boundaryHasher, average, level),
+  );
   const summary: LevelSummary = {
     next: [],
     rebuilt: 0,
@@ -564,14 +571,24 @@ async function* rebuildLevel(
   ): WindowResult => {
     const chunks = chunkEntries(isBoundary, entries);
     const news = chunks.map((chunk, i) =>
-      madeBucket(average, level, chunk, {
-        isTail: span.start.isTail && i === 0,
-        isHead: span.end.isHead && i === chunks.length - 1,
-      }),
+      madeBucket(
+        average,
+        level,
+        chunk,
+        {
+          isTail: span.start.isTail && i === 0,
+          isHead: span.end.isHead && i === chunks.length - 1,
+        },
+        hashers,
+      ),
     );
 
-    const oldDigests = new Set(olds.map((b) => toHex(b.getAddressed().digest)));
-    const newDigests = new Set(news.map((b) => toHex(b.getAddressed().digest)));
+    const oldDigests = new Set(
+      olds.map((b) => toHex(b.getAddressed().cid.bytes)),
+    );
+    const newDigests = new Set(
+      news.map((b) => toHex(b.getAddressed().cid.bytes)),
+    );
 
     pushAll(summary.next, diffUpdates(upOf(olds), upOf(news)));
     summary.rebuilt += news.length;
@@ -580,13 +597,15 @@ async function* rebuildLevel(
 
     return {
       removed: olds.filter(
-        (b) => !newDigests.has(toHex(b.getAddressed().digest)),
+        (b) => !newDigests.has(toHex(b.getAddressed().cid.bytes)),
       ),
       // above the old root the old bucket was never stored: every new
       // bucket joins the tree
       added: source.virtual
         ? news
-        : news.filter((b) => !oldDigests.has(toHex(b.getAddressed().digest))),
+        : news.filter(
+            (b) => !oldDigests.has(toHex(b.getAddressed().cid.bytes)),
+          ),
       entryDiffs:
         level === 0
           ? entryDiff(
@@ -603,7 +622,7 @@ async function* rebuildLevel(
       updates.push(checkUpdate(await reader.take()));
     }
     const empty: OldBucket = {
-      bucket: createEmptyBucket(average),
+      bucket: createEmptyBucket(average, hashers),
       isTail: true,
       isHead: true,
       rangeMin: "MIN_KEY",
@@ -737,7 +756,16 @@ export async function* mutate(
   // input error must leave nothing half applied. Input is still read as it
   // arrives, window by window.
   const diffs: ProllyTreeDiff[] = [];
-  const steps = mutateSteps(blockstore, { root: tree.root }, updates, options);
+  const steps = mutateSteps(
+    blockstore,
+    {
+      root: tree.root,
+      addressHasher: tree.addressHasher,
+      boundaryHasher: tree.boundaryHasher,
+    },
+    updates,
+    options,
+  );
   let step = await steps.next();
   while (step.done !== true) {
     diffs.push(step.value);
@@ -795,7 +823,14 @@ async function* mutateLevels(
     // rebuild the level, yielding level 0 window by window
     const levelDiffs: BucketDiff[] = [];
     options?.signal?.throwIfAborted();
-    const run = rebuildLevel(source, average, level, reader, options?.signal);
+    const run = rebuildLevel(
+      source,
+      average,
+      level,
+      reader,
+      tree,
+      options?.signal,
+    );
     let step = await run.next();
     while (step.done !== true) {
       const { removed, added, entryDiffs } = step.value;
@@ -828,7 +863,7 @@ async function* mutateLevels(
         newRoot =
           summary.rebuilt === 1
             ? summary.single
-            : (untouched.only?.bucket ?? createEmptyBucket(average));
+            : (untouched.only?.bucket ?? createEmptyBucket(average, tree));
         break;
       }
     }
@@ -845,7 +880,7 @@ async function* mutateLevels(
       const below: Bucket | null = level === rootLevel ? oldRoot : virtual;
       virtual =
         below != null && below.entries.length > 0
-          ? virtualBucket(average, level + 1, upOf([below]))
+          ? virtualBucket(average, level + 1, upOf([below]), tree)
           : null;
     }
 
@@ -857,10 +892,13 @@ async function* mutateLevels(
     throw new Error("mutate ended without a root.");
   }
 
-  const root = createBucket(average, newRoot.level, newRoot.entries, {
-    isTail: true,
-    isHead: true,
-  });
+  const root = createBucket(
+    average,
+    newRoot.level,
+    newRoot.entries,
+    { isTail: true, isHead: true },
+    tree,
+  );
 
   // the tree became empty: the empty root bucket joins it
   const removed: Bucket[] = [];
@@ -876,12 +914,12 @@ async function* mutateLevels(
     while (frontier.length > 0) {
       const below: PlacedBucket[] = [];
       for (const node of frontier) {
-        const d = toHex(node.bucket.getAddressed().digest);
+        const d = toHex(node.bucket.getAddressed().cid.bytes);
         if (seen.has(d)) continue;
         seen.add(d);
         removed.push(node.bucket);
         if (node.bucket.level - 1 > root.level) {
-          pushAll(below, await loadChildren(blockstore, node, options));
+          pushAll(below, await loadChildren(blockstore, node, tree, options));
         }
       }
       frontier = below;

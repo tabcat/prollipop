@@ -5,6 +5,7 @@ import { CID } from "multiformats";
 import { create as createMultihashDigest } from "multiformats/hashes/digest";
 import * as sha2 from "multiformats/hashes/sha2";
 import { EncodedEntry } from "../../src/codec.js";
+import { sha256 as sha256Hasher } from "../../src/hashers.js";
 import { DefaultBucket, DefaultProllyTree } from "../../src/impls.js";
 import { createEncodedEntry, createEntry, createKey } from "./utils.js";
 
@@ -33,24 +34,18 @@ export const encodedBucket = {
 };
 export const bucketBytes = encode(encodedBucket);
 export const bucketDigest = sha256(bucketBytes);
-export const bucket = new DefaultBucket(
-  average,
-  level,
-  entries,
-  {
-    bytes: bucketBytes,
-    digest: bucketDigest,
-  },
-  { isTail: true, isHead: true },
+export const cid = CID.createV1(
+  cborCode,
+  createMultihashDigest(sha2.sha256.code, bucketDigest),
 );
 export const addressed = {
   bytes: bucketBytes,
-  digest: bucketDigest,
+  cid,
 };
-export const cid = CID.createV1(
-  cborCode,
-  createMultihashDigest(sha2.sha256.code, addressed.digest),
-);
+export const bucket = new DefaultBucket(average, level, entries, addressed, {
+  isTail: true,
+  isHead: true,
+});
 export const context = {
   isTail: true,
   isHead: true,
@@ -63,21 +58,25 @@ export const encodedEmptyBucket = {
 };
 export const emptyBucketBytes = encode(encodedEmptyBucket);
 export const emptyBucketDigest = sha256(emptyBucketBytes);
+export const emptyAddressed = {
+  bytes: emptyBucketBytes,
+  cid: CID.createV1(
+    cborCode,
+    createMultihashDigest(sha2.sha256.code, emptyBucketDigest),
+  ),
+};
 export const emptyBucket = new DefaultBucket(
   average,
   level,
   [],
-  {
-    bytes: emptyBucketBytes,
-    digest: emptyBucketDigest,
-  },
+  emptyAddressed,
   { isTail: true, isHead: true },
 );
-export const emptyAddressed = {
-  bytes: emptyBucketBytes,
-  digest: emptyBucketDigest,
-};
 export const emptyContext = context;
 
-export const emptyTree = new DefaultProllyTree(emptyBucket);
-export const tree = new DefaultProllyTree(bucket);
+export const emptyTree = new DefaultProllyTree(
+  emptyBucket,
+  sha256Hasher,
+  sha256Hasher,
+);
+export const tree = new DefaultProllyTree(bucket, sha256Hasher, sha256Hasher);

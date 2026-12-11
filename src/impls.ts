@@ -1,4 +1,11 @@
-import { Addressed, Bucket, Context, Entry, ProllyTree } from "./interface.js";
+import {
+  Addressed,
+  Bucket,
+  Context,
+  Entry,
+  Hasher,
+  ProllyTree,
+} from "./interface.js";
 
 export class DefaultEntry implements Entry {
   constructor(
@@ -32,5 +39,9 @@ export class DefaultBucket implements Bucket {
 }
 
 export class DefaultProllyTree implements ProllyTree {
-  constructor(public root: Bucket) {}
+  constructor(
+    public root: Bucket,
+    readonly addressHasher: Hasher,
+    readonly boundaryHasher: Hasher,
+  ) {}
 }

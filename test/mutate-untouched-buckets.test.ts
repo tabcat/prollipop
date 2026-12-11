@@ -11,7 +11,6 @@ import { DefaultEntry } from "../src/impls.js";
 import { createEmptyTree, mutate } from "../src/index.js";
 import type { ProllyTree } from "../src/interface.js";
 import { Update } from "../src/mutate.js";
-import { bucketDigestToCid } from "../src/utils.js";
 import { referenceBuild } from "./helpers/reference.js";
 import { numberToBytes } from "./helpers/utils.js";
 
@@ -21,20 +20,17 @@ const id = (x: Uint8Array) =>
 const entryOf = (k: number, v: number) =>
   new DefaultEntry(numberToBytes(k), numberToBytes(v));
 const digests = (levels: ReturnType<typeof referenceBuild>) =>
-  new Set(levels.flat().map((b) => hex(b.getAddressed().digest)));
+  new Set(levels.flat().map((b) => hex(b.getAddressed().cid.multihash.digest)));
 
 async function apply(bs: MemoryBlockstore, tree: ProllyTree, u: Update[]) {
   const removed = new Set<string>();
   const added = new Set<string>();
   for await (const d of mutate(bs, tree, [u])) {
     for (const [r, a] of d.buckets) {
-      if (r) removed.add(hex(r.getAddressed().digest));
+      if (r) removed.add(hex(r.getAddressed().cid.multihash.digest));
       if (a) {
-        added.add(hex(a.getAddressed().digest));
-        await bs.put(
-          bucketDigestToCid(a.getAddressed().digest),
-          a.getAddressed().bytes,
-        );
+        added.add(hex(a.getAddressed().cid.multihash.digest));
+        await bs.put(a.getAddressed().cid, a.getAddressed().bytes);
       }
     }
   }

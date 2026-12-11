@@ -9,7 +9,6 @@ import { diff } from "../src/diff.js";
 import { DefaultEntry } from "../src/impls.js";
 import { createEmptyTree, mutate, sync } from "../src/index.js";
 import type { Entry, ProllyTree } from "../src/interface.js";
-import { bucketDigestToCid } from "../src/utils.js";
 import { referenceBuild, referenceEntryDiff } from "./helpers/reference.js";
 import { numberToBytes } from "./helpers/utils.js";
 
@@ -49,8 +48,8 @@ async function build(
   for await (const d of mutate(bs, tree, [entries]))
     for (const [, a] of d.buckets)
       if (a != null) {
-        const { digest, bytes } = a.getAddressed();
-        await bs.put(bucketDigestToCid(digest), bytes);
+        const { cid, bytes } = a.getAddressed();
+        await bs.put(cid, bytes);
       }
   return tree;
 }
@@ -81,8 +80,9 @@ describe("diff streaming", () => {
         expect(d.buckets.length).toBeLessThanOrEqual(concurrency);
         entries.push(...d.entries);
         for (const [r, a] of d.buckets) {
-          if (r != null) removed.add(hex(r.getAddressed().digest));
-          if (a != null) added.add(hex(a.getAddressed().digest));
+          if (r != null)
+            removed.add(hex(r.getAddressed().cid.multihash.digest));
+          if (a != null) added.add(hex(a.getAddressed().cid.multihash.digest));
         }
       }
 
@@ -97,7 +97,7 @@ describe("diff streaming", () => {
         new Set(
           referenceBuild(4, es)
             .flat()
-            .map((b) => hex(b.getAddressed().digest)),
+            .map((b) => hex(b.getAddressed().cid.multihash.digest)),
         );
       const l = digests(leftEntries);
       const r = digests(rightEntries);
@@ -140,7 +140,7 @@ describe("diff streaming", () => {
     const local = new MemoryBlockstore();
     const target = createEmptyTree({ average: 4 });
     await local.put(
-      bucketDigestToCid(target.root.getAddressed().digest),
+      target.root.getAddressed().cid,
       target.root.getAddressed().bytes,
     );
     for await (const cids of sync(local, target, source, remote, {
@@ -151,9 +151,7 @@ describe("diff streaming", () => {
     expect(remote.maxInFlight).toBeLessThanOrEqual(2);
     expect(target.root).toBe(source.root);
     for (const b of referenceBuild(4, leftEntries).flat()) {
-      expect(await local.has(bucketDigestToCid(b.getAddressed().digest))).toBe(
-        true,
-      );
+      expect(await local.has(b.getAddressed().cid)).toBe(true);
     }
   });
 });

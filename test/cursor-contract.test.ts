@@ -17,9 +17,9 @@ import {
   resetToKey,
   skipToKey,
 } from "../src/cursor/index.js";
+import { sha256 as sha256Hasher } from "../src/hashers.js";
 import { DefaultEntry, DefaultProllyTree } from "../src/impls.js";
 import type { Bucket } from "../src/interface.js";
-import { bucketDigestToCid } from "../src/utils.js";
 import { referenceBuild } from "./helpers/reference.js";
 import { numberToBytes } from "./helpers/utils.js";
 
@@ -58,12 +58,13 @@ describe("cursor contract", () => {
         );
         const blockstore = new MemoryBlockstore();
         for (const b of levels.flat()) {
-          await blockstore.put(
-            bucketDigestToCid(b.getAddressed().digest),
-            b.getAddressed().bytes,
-          );
+          await blockstore.put(b.getAddressed().cid, b.getAddressed().bytes);
         }
-        const tree = new DefaultProllyTree(levels[levels.length - 1]![0]!);
+        const tree = new DefaultProllyTree(
+          levels[levels.length - 1]![0]!,
+          sha256Hasher,
+          sha256Hasher,
+        );
 
         for (let L = 0; L < levels.length; L++) {
           const level = levels[L]!;
@@ -74,8 +75,8 @@ describe("cursor contract", () => {
           ) => {
             const b = getCurrentBucket(cursor);
             expect(b.level, label).toBe(L);
-            expect(hex(b.getAddressed().digest), label).toBe(
-              hex(level[j]!.getAddressed().digest),
+            expect(hex(b.getAddressed().cid.multihash.digest), label).toBe(
+              hex(level[j]!.getAddressed().cid.multihash.digest),
             );
             const { isTail, isHead } = b.getContext();
             expect(isTail, label).toBe(j === 0);

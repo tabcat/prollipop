@@ -11,7 +11,8 @@ import {
   nextBucket,
   skipToKey,
 } from "./cursor/index.js";
-import { DiffOptions, ProllyTreeDiff, diff } from "./diff.js";
+import { DiffOptions, ProllyTreeDiff, diff, sameSettings } from "./diff.js";
+import { resolveHasher, sha256, validateBoundaryHasher } from "./hashers.js";
 import { DefaultProllyTree } from "./impls.js";
 import {
   AbortOptions,
@@ -19,14 +20,13 @@ import {
   Blockfetcher,
   Bucket,
   Entry,
+  Hasher,
   KeyLike,
   KeyRange,
   ProllyTree,
 } from "./interface.js";
 import { mutate } from "./mutate.js";
 import {
-  bucketCidToDigest,
-  bucketDigestToCid,
   createEmptyBucket,
   getBucketBoundary,
   loadBucket,
@@ -41,8 +41,29 @@ export type {
   EntryDiff,
   ProllyTreeDiff,
 } from "./diff.js";
+export { sha256 } from "./hashers.js";
+export type { Hasher, TreeHashers } from "./interface.js";
 export type { Update } from "./mutate.js";
 export { diff, mutate };
+
+/**
+ * Options for {@link createEmptyTree}.
+ */
+export interface CreateTreeOptions {
+  /**
+   * The target average number of entries per bucket.
+   */
+  average?: number | undefined;
+  /**
+   * Hashes bucket bytes into their CIDs. Defaults to sha2-256.
+   */
+  addressHasher?: Hasher | undefined;
+  /**
+   * Hashes keys for the closing rule. Defaults to sha2-256. Must yield at
+   * least 4 bytes.
+   */
+  boundaryHasher?: Hasher | undefined;
+}
 
 /**
  * Creates an empty prolly-tree.
@@ -50,10 +71,33 @@ export { diff, mutate };
  * @param options
  * @returns
  */
-export function createEmptyTree(options?: { average: number }): ProllyTree {
+export function createEmptyTree(options?: CreateTreeOptions): ProllyTree {
+  const addressHasher = options?.addressHasher ?? sha256;
+  const boundaryHasher = options?.boundaryHasher ?? sha256;
+  validateBoundaryHasher(boundaryHasher);
   return new DefaultProllyTree(
-    createEmptyBucket(options?.average ?? DEFAULT_AVERAGE),
+    createEmptyBucket(options?.average ?? DEFAULT_AVERAGE, {
+      addressHasher,
+      boundaryHasher,
+    }),
+    addressHasher,
+    boundaryHasher,
   );
+}
+
+/**
+ * Options for {@link loadTree}.
+ */
+export interface LoadTreeOptions extends AbortOptions {
+  /**
+   * Hashers for the codes the tree uses besides sha2-256, which is always
+   * available.
+   */
+  hashers?: Hasher[] | undefined;
+  /**
+   * The tree's boundary hasher. Defaults to sha2-256.
+   */
+  boundaryHasher?: Hasher | undefined;
 }
 
 /**
@@ -61,24 +105,29 @@ export function createEmptyTree(options?: { average: number }): ProllyTree {
  *
  * @param blockstore
  * @param root - the cid of the root bucket of the prolly-tree
+ * @param options - an abort signal, and the hashers the tree needs
  * @returns
  */
 export async function loadTree(
   blockstore: Blockfetcher,
   root: CID,
-  options?: AbortOptions,
+  options?: LoadTreeOptions,
 ): Promise<ProllyTree> {
+  const addressHasher = resolveHasher(root.multihash.code, options?.hashers);
+  const boundaryHasher = options?.boundaryHasher ?? sha256;
+  validateBoundaryHasher(boundaryHasher);
+  const hashers = { addressHasher, boundaryHasher };
   return new DefaultProllyTree(
     await loadBucket(
       blockstore,
-      bucketCidToDigest(root),
-      {
-        isTail: true,
-        isHead: true,
-      },
+      root,
+      { isTail: true, isHead: true },
+      hashers,
       undefined,
       options,
     ),
+    addressHasher,
+    boundaryHasher,
   );
 }
 
@@ -92,7 +141,11 @@ export async function loadTree(
  */
 export function cloneTree(tree: ProllyTree): ProllyTree {
   // only care about tree.root property mutations, Buckets and Entries of a tree should never be mutated
-  return new DefaultProllyTree(tree.root);
+  return new DefaultProllyTree(
+    tree.root,
+    tree.addressHasher,
+    tree.boundaryHasher,
+  );
 }
 
 /**
@@ -221,7 +274,7 @@ export async function* merge(
   choose?: (a: Entry, b: Entry) => Entry,
   options?: DiffOptions,
 ): AsyncIterable<ProllyTreeDiff> {
-  if (target.root.average !== source.root.average) {
+  if (!sameSettings(target, source)) {
     throw new Error("Provided trees are not compatible.");
   }
 
@@ -290,7 +343,7 @@ export async function* sync(
     // leaves no write running unobserved
     const missing: Bucket[] = [];
     for (const s of added) {
-      const cid = bucketDigestToCid(s.getAddressed().digest);
+      const cid = s.getAddressed().cid;
       // has() may return a promise (networked and on-disk blockstores)
       if (!(await blockstore.has(cid, storeOptions(options)))) {
         missing.push(s);
@@ -301,7 +354,7 @@ export async function* sync(
       yield await Promise.all(
         missing.map((s) =>
           blockstore.put(
-            bucketDigestToCid(s.getAddressed().digest),
+            s.getAddressed().cid,
             s.getAddressed().bytes,
             storeOptions(options),
           ),

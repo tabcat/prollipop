@@ -67,7 +67,10 @@ export const compareEntries = (a: Entry, b: Entry): number =>
  * @returns
  */
 export const compareBucketDigests = (a: Bucket, b: Bucket): number =>
-  compareBytes(a.getAddressed().digest, b.getAddressed().digest);
+  compareBytes(
+    a.getAddressed().cid.multihash.digest,
+    b.getAddressed().cid.multihash.digest,
+  );
 
 export const compareLevels = (a: Bucket, b: Bucket): number =>
   a.level - b.level;

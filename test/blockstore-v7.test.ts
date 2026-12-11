@@ -10,7 +10,6 @@ import { describe, expect, it } from "vitest";
 import { DefaultEntry } from "../src/impls.js";
 import { createEmptyTree, loadTree, mutate, range } from "../src/index.js";
 import { Entry, ProllyTree } from "../src/interface.js";
-import { bucketDigestToCid } from "../src/utils.js";
 import { getBytes, numberToBytes } from "./helpers/utils.js";
 
 const entryOf = (k: number): Entry =>
@@ -26,12 +25,12 @@ const buildTree = async (
   ])) {
     for (const [, added] of buckets) {
       if (added != null) {
-        const { digest, bytes } = added.getAddressed();
-        await blockstore.put(bucketDigestToCid(digest), bytes);
+        const { cid, bytes } = added.getAddressed();
+        await blockstore.put(cid, bytes);
       }
     }
   }
-  return { tree, root: bucketDigestToCid(tree.root.getAddressed().digest) };
+  return { tree, root: tree.root.getAddressed().cid };
 };
 
 const readAll = async (

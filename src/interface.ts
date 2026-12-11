@@ -1,4 +1,5 @@
 import { Blockstore } from "interface-blockstore";
+import type { CID } from "multiformats/cid";
 
 export type Await<T> = Promise<T> | T;
 
@@ -63,9 +64,10 @@ export interface Addressed {
    */
   readonly bytes: Uint8Array;
   /**
-   * The digest of the bucket.
+   * The CID of the bucket: CIDv1, dag-cbor, hashed with the tree's address
+   * hasher.
    */
-  readonly digest: Uint8Array;
+  readonly cid: CID;
 }
 
 export interface Context {
@@ -79,7 +81,32 @@ export interface Context {
   readonly isHead: boolean;
 }
 
-export interface ProllyTree {
+/**
+ * A synchronous hash function, named by its multihash code.
+ */
+export interface Hasher {
+  /**
+   * The multicodec code of the hash function.
+   */
+  readonly code: number;
+  digest(bytes: Uint8Array): Uint8Array;
+}
+
+/**
+ * The hash functions of a tree. Every bucket of a tree uses the same ones.
+ */
+export interface TreeHashers {
+  /**
+   * Hashes bucket bytes into the multihash of the bucket's CID.
+   */
+  readonly addressHasher: Hasher;
+  /**
+   * Hashes `[level, ...key]` for the closing rule's boundary check.
+   */
+  readonly boundaryHasher: Hasher;
+}
+
+export interface ProllyTree extends TreeHashers {
   root: Bucket;
 }
 

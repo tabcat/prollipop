@@ -2,7 +2,6 @@ import { encode } from "@ipld/dag-cbor";
 import { Blockstore } from "interface-blockstore";
 import { DefaultEntry } from "../../src/impls.js";
 import type { Bucket, Entry } from "../../src/interface.js";
-import { bucketDigestToCid } from "../../src/utils.js";
 import { referenceBuild } from "./reference.js";
 import { numberToBytes } from "./utils.js";
 
@@ -18,8 +17,8 @@ export const buildProllyTree = (
   const levels = referenceBuild(average, entries);
 
   for (const b of levels.flat()) {
-    const { digest, bytes } = b.getAddressed();
-    blockstore.put(bucketDigestToCid(digest), bytes);
+    const { cid, bytes } = b.getAddressed();
+    blockstore.put(cid, bytes);
   }
 
   return levels.reverse();

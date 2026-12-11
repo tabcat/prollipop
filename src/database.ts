@@ -8,7 +8,6 @@ import { Blockstore } from "interface-blockstore";
 import { CID } from "multiformats/cid";
 import { loadTree, mutate, search } from "./index.js";
 import { Entry } from "./interface.js";
-import { bucketDigestToCid } from "./utils.js";
 
 /**
  * example usage:
@@ -62,13 +61,13 @@ export class Prollipop {
       await Promise.all(
         buckets.flatMap(([_, added]) => {
           if (added == null) return [];
-          const { digest, bytes } = added.getAddressed();
-          return [this.blockstore.put(bucketDigestToCid(digest), bytes)];
+          const { cid, bytes } = added.getAddressed();
+          return [this.blockstore.put(cid, bytes)];
         }),
       );
     }
 
-    this.root = bucketDigestToCid(tree.root.getAddressed().digest);
+    this.root = tree.root.getAddressed().cid;
   }
 
   async get(key: string): Promise<string | undefined> {

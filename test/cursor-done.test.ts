@@ -10,7 +10,6 @@ import { createCursor, skipToKey } from "../src/cursor/index.js";
 import { DefaultEntry } from "../src/impls.js";
 import { createEmptyTree, mutate, range } from "../src/index.js";
 import type { ProllyTree } from "../src/interface.js";
-import { bucketDigestToCid } from "../src/utils.js";
 import { numberToBytes } from "./helpers/utils.js";
 
 const entryOf = (k: number) =>
@@ -21,11 +20,7 @@ async function build(ids: number[]): Promise<[MemoryBlockstore, ProllyTree]> {
   const tree = createEmptyTree({ average: 32 });
   for await (const d of mutate(bs, tree, [ids.map(entryOf)])) {
     for (const [, a] of d.buckets) {
-      if (a)
-        await bs.put(
-          bucketDigestToCid(a.getAddressed().digest),
-          a.getAddressed().bytes,
-        );
+      if (a) await bs.put(a.getAddressed().cid, a.getAddressed().bytes);
     }
   }
   return [bs, tree];

@@ -1,5 +1,6 @@
 import { MemoryBlockstore } from "blockstore-core";
 import { describe, expect, it, vi } from "vitest";
+import { defaultHashers, sha256 as sha256Hasher } from "../src/hashers.js";
 import { DefaultEntry, DefaultProllyTree } from "../src/impls.js";
 import {
   cloneTree,
@@ -10,7 +11,7 @@ import {
   search,
   sync,
 } from "../src/index.js";
-import { bucketDigestToCid, createBucket, toKey } from "../src/utils.js";
+import { createBucket, toKey } from "../src/utils.js";
 import { createProllyTreeEntries } from "./helpers/build-tree.js";
 import {
   average,
@@ -30,7 +31,15 @@ describe("index", () => {
     it("returns an empty tree", () => {
       expect(createEmptyTree()).to.deep.equal(
         new DefaultProllyTree(
-          createBucket(average, level, [], { isTail: true, isHead: true }),
+          createBucket(
+            average,
+            level,
+            [],
+            { isTail: true, isHead: true },
+            defaultHashers,
+          ),
+          sha256Hasher,
+          sha256Hasher,
         ),
       );
     });
@@ -39,9 +48,9 @@ describe("index", () => {
   describe("loadTree", () => {
     it("loads a tree from the blockstore", async () => {
       const blockstore = new MemoryBlockstore();
-      const { digest, bytes } = tree.root.getAddressed();
-      blockstore.put(bucketDigestToCid(digest), bytes);
-      const loadedTree = await loadTree(blockstore, bucketDigestToCid(digest));
+      const { cid, bytes } = tree.root.getAddressed();
+      blockstore.put(cid, bytes);
+      const loadedTree = await loadTree(blockstore, cid);
       expect(loadedTree).to.deep.equal(tree);
     });
   });
@@ -153,7 +162,15 @@ describe("index", () => {
     it("accepts a choose function for handling key conflicts", async () => {
       const entry2 = new DefaultEntry(key, new Uint8Array(32));
       const tree2 = new DefaultProllyTree(
-        createBucket(average, level, [entry2], { isTail: true, isHead: true }),
+        createBucket(
+          average,
+          level,
+          [entry2],
+          { isTail: true, isHead: true },
+          defaultHashers,
+        ),
+        sha256Hasher,
+        sha256Hasher,
       );
 
       expect(tree).to.not.deep.equal(tree2);
@@ -181,8 +198,7 @@ describe("index", () => {
 
       expect(target).to.not.deep.equal(tree);
 
-      const { digest, bytes } = tree.root.getAddressed();
-      const cid = bucketDigestToCid(digest);
+      const { cid, bytes } = tree.root.getAddressed();
 
       for await (const cids of sync(
         localBlockstore,
@@ -207,8 +223,7 @@ describe("index", () => {
       }) as MemoryBlockstore;
       const target = createEmptyTree({ average });
 
-      const { digest, bytes } = tree.root.getAddressed();
-      const cid = bucketDigestToCid(digest);
+      const { cid, bytes } = tree.root.getAddressed();
 
       for await (const _ of sync(localBlockstore, target, tree, blockstore)) {
         // drain

@@ -4,12 +4,11 @@
  * @see {@link https://github.com/canvasxyz/okra-js/blob/d3490b2c988564af2aca07996fad7b0b859a2ddd/packages/okra/src/Builder.ts#L114|okra-js implementation}
  */
 
-import { sha256 } from "@noble/hashes/sha2.js";
 import { MAX_LEVEL, MAX_UINT32 } from "./constants.js";
-import type { Entry } from "./interface.js";
+import type { Entry, Hasher } from "./interface.js";
 
 export interface CreateIsBoundary {
-  (average: number, level: number): IsBoundary;
+  (hasher: Hasher, average: number, level: number): IsBoundary;
 }
 export interface IsBoundary {
   (entry: Pick<Entry, "key">): boolean;
@@ -21,15 +20,17 @@ export interface IsBoundary {
  * Expects average to be an integer between 2 and 2^32 - 2;
  * more realistically around 30 as it represents the desired number of keys per bucket.
  * The average is used to calculate the limit as MAX_UINT32 / average.
- * The boundary is determined by hashing the level and key and then checking if the first four bytes fall below the limit.
+ * The boundary is determined by hashing the level and key with the tree's boundary hasher and then checking if the first four bytes fall below the limit.
  *
  * Whether a boundary closes its bucket is decided by the closing rule (see `closes`).
  *
+ * @param hasher - the tree's boundary hasher
  * @param average
  * @param level
  * @returns
  */
 export const createIsBoundary: CreateIsBoundary = (
+  hasher: Hasher,
   average: number,
   level: number,
 ): IsBoundary => {
@@ -53,7 +54,7 @@ export const createIsBoundary: CreateIsBoundary = (
 
     bytes.set(key, 1);
 
-    const digest = sha256(bytes);
+    const digest = hasher.digest(bytes);
 
     return (
       new DataView(digest.buffer, digest.byteOffset, 4).getUint32(0) < limit

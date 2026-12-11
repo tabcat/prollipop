@@ -1,7 +1,6 @@
 import { code as cborCode } from "@ipld/dag-cbor";
 import { CID } from "multiformats/cid";
 import { create as createMultihashDigest } from "multiformats/hashes/digest";
-import * as sha2 from "multiformats/hashes/sha2";
 import { concat } from "uint8arrays";
 import { decodeBucket, encodeBucket, Expected } from "./codec.js";
 import { compareKeys } from "./compare.js";
@@ -16,26 +15,10 @@ import {
   KeyLike,
   KeyRange,
   Prefix,
+  TreeHashers,
 } from "./interface.js";
 
 export type { Expected } from "./codec.js";
-
-/**
- * Returns the CID for a given bucket digest.
- *
- * @param digest
- * @returns
- */
-export const bucketDigestToCid = (digest: Uint8Array): CID =>
-  CID.createV1(cborCode, createMultihashDigest(sha2.sha256.code, digest));
-
-/**
- * Returns the digest for a given bucket CID.
- *
- * @param cid
- * @returns
- */
-export const bucketCidToDigest = (cid: CID): Uint8Array => cid.multihash.digest;
 
 export const getBucketBoundary = (bucket: Bucket): Entry | null =>
   bucket.entries.length > 0 ? bucket.entries[bucket.entries.length - 1]! : null;
@@ -47,8 +30,20 @@ export const getBucketEntry = (bucket: Bucket): Entry | null => {
     return null;
   }
 
-  return new DefaultEntry(boundary.key, bucket.getAddressed().digest);
+  return new DefaultEntry(
+    boundary.key,
+    bucket.getAddressed().cid.multihash.digest,
+  );
 };
+
+/**
+ * The CID of the child a non-leaf entry points at.
+ */
+export const childCid = (entry: Entry, hashers: TreeHashers): CID =>
+  CID.createV1(
+    cborCode,
+    createMultihashDigest(hashers.addressHasher.code, entry.val),
+  );
 
 export function getEntryRange(entries: Entry[]): KeyRange {
   return entries.length === 0
@@ -82,16 +77,27 @@ export const createBucket = (
   level: number,
   entries: Entry[],
   context: Context,
+  hashers: TreeHashers,
   expected?: Expected,
 ): Bucket => {
-  const addressed = encodeBucket(average, level, entries, context, expected);
+  const addressed = encodeBucket(
+    average,
+    level,
+    entries,
+    context,
+    hashers,
+    expected,
+  );
   return new DefaultBucket(average, level, entries, addressed, context);
 };
 
-export const createEmptyBucket = (average: number): Bucket => {
+export const createEmptyBucket = (
+  average: number,
+  hashers: TreeHashers,
+): Bucket => {
   const entries: Entry[] = [];
   const context: Context = { isTail: true, isHead: true };
-  return createBucket(average, 0, entries, context);
+  return createBucket(average, 0, entries, context, hashers);
 };
 
 /**
@@ -120,19 +126,20 @@ async function readBlock(
 
 /**
  * Fetches a bucket from the provided blockstore and checks it against its
- * digest, context and, when given, its expected prefix and key range.
+ * CID, context and, when given, its expected prefix and key range.
  *
  * @param blockstore
- * @param digest
+ * @param cid
  * @param context
+ * @param hashers - the tree's hashers
  * @param expected
  * @param options - an abort signal, passed to the blockstore read
  */
-
 export async function loadBucket(
   blockstore: Blockfetcher,
-  digest: Uint8Array,
+  cid: CID,
   context: Context,
+  hashers: TreeHashers,
   expected?: Expected,
   options?: AbortOptions,
 ): Promise<Bucket> {
@@ -140,8 +147,8 @@ export async function loadBucket(
 
   let bytes: Uint8Array;
   try {
-    // decodeBucket checks that the bytes match the digest
-    bytes = await readBlock(blockstore, bucketDigestToCid(digest), options);
+    // decodeBucket checks that the bytes match the CID
+    bytes = await readBlock(blockstore, cid, options);
   } catch (e) {
     if (options?.signal?.aborted === true) {
       throw options.signal.reason;
@@ -150,19 +157,15 @@ export async function loadBucket(
       e instanceof Error &&
       (e.name === "NotFoundError" || e.message === "Not Found")
     ) {
-      throw new Error(
-        `Bucket not found in blockstore: ${bucketDigestToCid(digest)}.`,
-        { cause: e },
-      );
+      throw new Error(`Bucket not found in blockstore: ${cid}.`, { cause: e });
     } else {
-      throw new Error(
-        `Unable to fetch bucket from blockstore: ${bucketDigestToCid(digest)}.`,
-        { cause: e },
-      );
+      throw new Error(`Unable to fetch bucket from blockstore: ${cid}.`, {
+        cause: e,
+      });
     }
   }
 
-  const bucket = decodeBucket({ bytes, digest }, context, expected);
+  const bucket = decodeBucket({ bytes, cid }, context, hashers, expected);
 
   return bucket;
 }
@@ -182,12 +185,14 @@ export interface PlacedBucket {
  *
  * @param blockstore
  * @param placed - the parent bucket and its rangeMin
+ * @param hashers - the tree's hashers
  * @param options - an abort signal, passed to every read
  * @returns
  */
 export async function loadChildren(
   blockstore: Blockfetcher,
   { bucket, rangeMin }: PlacedBucket,
+  hashers: TreeHashers,
   options?: AbortOptions,
 ): Promise<PlacedBucket[]> {
   const { isTail, isHead } = bucket.getContext();
@@ -198,11 +203,12 @@ export async function loadChildren(
       const min = i === 0 ? rangeMin : entries[i - 1]!.key;
       const child = await loadBucket(
         blockstore,
-        entry.val,
+        childCid(entry, hashers),
         {
           isTail: isTail && i === 0,
           isHead: isHead && i === entries.length - 1,
         },
+        hashers,
         {
           prefix: { average: bucket.average, level: bucket.level - 1 },
           range: [min, entry.key],
@@ -227,7 +233,7 @@ const HEX = Array.from({ length: 256 }, (_, b) =>
 );
 
 /**
- * Lower-case hex of bytes, for keying buckets by digest.
+ * Lower-case hex of bytes, for keying buckets by CID.
  */
 export const toHex = (bytes: Uint8Array): string => {
   let s = "";

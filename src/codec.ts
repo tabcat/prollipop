@@ -6,20 +6,17 @@
  *
  * Properties that must be satisfied:
  * - Bucket shape is valid.
- * - Bucket bytes are the canonical DAG-CBOR encoding and match the digest.
+ * - Bucket bytes are the canonical DAG-CBOR encoding and match their CID.
  * - Bucket entries have minimum length 0/1/2 for root (level 0)/non-root/root (level > 0), respectively.
  * - Entries are valid, sorted and non-duplicative.
  * - Only the last entry closes the bucket (closing rule), and it must unless the bucket is a head.
  */
 
 import { code as cborCode, decode, encode } from "@ipld/dag-cbor";
-import { sha256 } from "@noble/hashes/sha2.js";
-import { CID } from "multiformats/cid";
-import { create as createMultihashDigest } from "multiformats/hashes/digest";
-import { sha256 as multihashSha256 } from "multiformats/hashes/sha2";
 import { IsBoundary, closes, createIsBoundary } from "./boundary.js";
 import { compareBytes, compareKeys } from "./compare.js";
 import { MAX_LEVEL, MAX_UINT32 } from "./constants.js";
+import { bucketCid } from "./hashers.js";
 import { DefaultBucket, DefaultEntry } from "./impls.js";
 import type {
   Addressed,
@@ -28,6 +25,7 @@ import type {
   Entry,
   KeyRange,
   Prefix,
+  TreeHashers,
 } from "./interface.js";
 
 export type EncodedEntry = [Entry["key"], Entry["val"]];
@@ -225,6 +223,8 @@ export interface Expected {
  * @param level
  * @param entries
  * @param context
+ * @param hashers - the tree's hashers
+ * @param expected
  * @returns
  */
 export function encodeBucket(
@@ -232,6 +232,7 @@ export function encodeBucket(
   level: number,
   entries: Entry[],
   context: Context,
+  hashers: TreeHashers,
   expected?: Expected,
 ): Addressed {
   validateEntriesLength(
@@ -251,7 +252,7 @@ export function encodeBucket(
   const encodedEntries = encodeEntries(
     entries,
     context.isHead,
-    createIsBoundary(average, level),
+    createIsBoundary(hashers.boundaryHasher, average, level),
     expected?.range,
   );
 
@@ -267,10 +268,7 @@ export function encodeBucket(
 
   const bytes = encode(encodedBucket);
 
-  return {
-    bytes,
-    digest: sha256(bytes),
-  };
+  return { bytes, cid: bucketCid(bytes, hashers.addressHasher) };
 }
 
 /**
@@ -322,22 +320,36 @@ const isCanonicalHeader = (
  *
  * @param addressed
  * @param context
+ * @param hashers - the tree's hashers
  * @param expected
  * @returns
  */
 export function decodeBucket(
   addressed: Addressed,
   context: Context,
+  hashers: TreeHashers,
   expected?: Expected,
 ): Bucket {
+  const { cid } = addressed;
   // the bucket's CID, as blockstores show it
-  const name = (): string =>
-    CID.createV1(
-      cborCode,
-      createMultihashDigest(multihashSha256.code, addressed.digest),
-    ).toString();
+  const name = (): string => cid.toString();
 
-  if (compareBytes(sha256(addressed.bytes), addressed.digest) !== 0) {
+  if (
+    cid.version !== 1 ||
+    cid.code !== cborCode ||
+    cid.multihash.code !== hashers.addressHasher.code
+  ) {
+    throw new TypeError(
+      `bucket ${name()} is not a dag-cbor CIDv1 with the tree's address hash.`,
+    );
+  }
+
+  if (
+    compareBytes(
+      hashers.addressHasher.digest(addressed.bytes),
+      cid.multihash.digest,
+    ) !== 0
+  ) {
     throw new TypeError(`bucket bytes do not match digest ${name()}.`);
   }
 
@@ -379,7 +391,7 @@ export function decodeBucket(
     entries = decodeEntries(
       decoded.entries,
       context.isHead,
-      createIsBoundary(decoded.average, decoded.level),
+      createIsBoundary(hashers.boundaryHasher, decoded.average, decoded.level),
       expected?.range,
     );
   } catch (e) {

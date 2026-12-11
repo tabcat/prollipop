@@ -1,10 +1,9 @@
 import { MemoryBlockstore } from "blockstore-core";
 import { describe, expect, it, vi } from "vitest";
 import "../src/boundary.js";
+import { defaultHashers } from "../src/hashers.js";
 import { DefaultEntry } from "../src/impls.js";
 import {
-  bucketCidToDigest,
-  bucketDigestToCid,
   bucketToPrefix,
   createBucket,
   createEmptyBucket,
@@ -27,22 +26,14 @@ import {
   prefix,
 } from "./helpers/constants.js";
 import { oddTree, oddTreeState } from "./helpers/odd-tree.js";
-import { createEntry, createKey } from "./helpers/utils.js";
+import { createEntry, createKey, sha256Cid } from "./helpers/utils.js";
 
 vi.mock("../src/boundary.js");
 
 describe("utils", () => {
-  describe("bucketDigestToCid", () => {
-    it("returns the cid for a given bucket hash", () => {
-      const { digest } = bucket.getAddressed();
-      expect(bucketDigestToCid(digest)).to.deep.equal(cid);
-    });
-  });
-
-  describe("bucketCidToDigest", () => {
-    it("returns the digest for a given bucket cid", () => {
-      const { digest } = bucket.getAddressed();
-      expect(bucketCidToDigest(cid)).to.deep.equal(digest);
+  describe("bucket CIDs", () => {
+    it("addresses a bucket by its dag-cbor sha2-256 CID", () => {
+      expect(bucket.getAddressed().cid).to.deep.equal(cid);
     });
   });
 
@@ -59,7 +50,7 @@ describe("utils", () => {
   describe("getBucketEntry", () => {
     it("returns the entry for a given bucket", () => {
       expect(getBucketEntry(bucket)).to.deep.equal(
-        new DefaultEntry(entry.key, bucket.getAddressed().digest),
+        new DefaultEntry(entry.key, bucket.getAddressed().cid.multihash.digest),
       );
     });
 
@@ -122,47 +113,61 @@ describe("utils", () => {
   describe("createBucket", () => {
     it("returns a bucket", () => {
       expect(
-        createBucket(average, level, [entry], {
-          isTail: true,
-          isHead: true,
-        }),
+        createBucket(
+          average,
+          level,
+          [entry],
+          {
+            isTail: true,
+            isHead: true,
+          },
+          defaultHashers,
+        ),
       ).to.deep.equal(bucket);
     });
   });
 
   describe("createEmptyBucket", () => {
     it("returns an empty bucket", () => {
-      expect(createEmptyBucket(average)).to.deep.equal(emptyBucket);
+      expect(createEmptyBucket(average, defaultHashers)).to.deep.equal(
+        emptyBucket,
+      );
     });
   });
 
   describe("loadBucket", () => {
     it("returns a root bucket from a blockstore for the given hash", async () => {
-      const { digest } = oddTree.root.getAddressed();
+      const { cid } = oddTree.root.getAddressed();
       expect(
-        await loadBucket(blockstore, digest, {
-          isTail: true,
-          isHead: true,
-        }),
+        await loadBucket(
+          blockstore,
+          cid,
+          { isTail: true, isHead: true },
+          defaultHashers,
+        ),
       ).to.deep.equal(oddTree.root);
     });
 
     it("returns a head bucket from a blockstore", async () => {
       expect(
-        await loadBucket(blockstore, oddTree.root.entries[2]!.val, {
-          isTail: false,
-          isHead: true,
-        }),
+        await loadBucket(
+          blockstore,
+          sha256Cid(oddTree.root.entries[2]!.val),
+          { isTail: false, isHead: true },
+          defaultHashers,
+        ),
       ).to.deep.equal(oddTreeState[1]![2]);
     });
 
     it("throws if bucket is not found in blockstore", async () => {
       const blockstore = new MemoryBlockstore();
       await expect(() =>
-        loadBucket(blockstore, bucket.getAddressed().digest, {
-          isTail: true,
-          isHead: true,
-        }),
+        loadBucket(
+          blockstore,
+          bucket.getAddressed().cid,
+          { isTail: true, isHead: true },
+          defaultHashers,
+        ),
       ).rejects.toThrow("Bucket not found in blockstore");
     });
   });

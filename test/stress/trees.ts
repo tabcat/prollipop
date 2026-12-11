@@ -1,4 +1,5 @@
 import { compareBuckets } from "../../src/compare.js";
+import { sha256 as sha256Hasher } from "../../src/hashers.js";
 import { DefaultProllyTree } from "../../src/impls.js";
 import { Bucket, Entry, ProllyTree } from "../../src/interface.js";
 import {
@@ -66,7 +67,7 @@ for (const [name, ids] of Array.from(Object.entries(namedTreeIds))) {
   const entries = createProllyTreeEntries(ids);
   const state = buildProllyTree(blockstore, average, entries);
   const buckets = state.flat().sort(compareBuckets);
-  const tree = new DefaultProllyTree(state[0]![0]!);
+  const tree = new DefaultProllyTree(state[0]![0]!, sha256Hasher, sha256Hasher);
 
   trees.set(name, { tree, state, buckets, entries, ids });
 }

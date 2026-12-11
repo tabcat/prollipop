@@ -24,9 +24,8 @@ import {
 } from "../src/index.js";
 import type { Entry, KeyLike, ProllyTree } from "../src/interface.js";
 import { Update } from "../src/mutate.js";
-import { bucketDigestToCid } from "../src/utils.js";
 import { referenceBuild, referenceEntryDiff } from "./helpers/reference.js";
-import { getBytes, numberToBytes } from "./helpers/utils.js";
+import { getBytes, numberToBytes, sha256Cid } from "./helpers/utils.js";
 
 const ITERATIONS = Number(process.env["FUZZ_ITERATIONS"] ?? 0);
 const FIXED_SEED = process.env["FUZZ_SEED"];
@@ -46,7 +45,7 @@ const entryOf = (k: number, v: number) =>
 const sorted = (m: Map<number, number>) =>
   [...m.entries()].sort((a, b) => a[0] - b[0]).map(([k, v]) => entryOf(k, v));
 const digestsOf = (levels: ReturnType<typeof referenceBuild>) =>
-  new Set(levels.flat().map((b) => hex(b.getAddressed().digest)));
+  new Set(levels.flat().map((b) => hex(b.getAddressed().cid.multihash.digest)));
 const show = (ds: [Entry | null, Entry | null][]) =>
   ds.map(
     ([o, n]) =>
@@ -64,13 +63,10 @@ async function store(
   for await (const d of mutate(bs, tree, updates)) {
     entries.push(...d.entries);
     for (const [r, a] of d.buckets) {
-      if (r) removed.add(hex(r.getAddressed().digest));
+      if (r) removed.add(hex(r.getAddressed().cid.multihash.digest));
       if (a) {
-        added.add(hex(a.getAddressed().digest));
-        await bs.put(
-          bucketDigestToCid(a.getAddressed().digest),
-          a.getAddressed().bytes,
-        );
+        added.add(hex(a.getAddressed().cid.multihash.digest));
+        await bs.put(a.getAddressed().cid, a.getAddressed().bytes);
       }
     }
   }
@@ -78,12 +74,10 @@ async function store(
 }
 
 async function reachable(bs: MemoryBlockstore, tree: ProllyTree) {
-  const seen = new Set([hex(tree.root.getAddressed().digest)]);
+  const seen = new Set([hex(tree.root.getAddressed().cid.multihash.digest)]);
   const visit = async (digest: Uint8Array, level: number) => {
     if (level === 0) return;
-    const { entries } = decode(
-      await getBytes(bs, bucketDigestToCid(digest)),
-    ) as {
+    const { entries } = decode(await getBytes(bs, sha256Cid(digest))) as {
       entries: [Uint8Array, Uint8Array][];
     };
     for (const [, child] of entries) {
@@ -91,7 +85,7 @@ async function reachable(bs: MemoryBlockstore, tree: ProllyTree) {
       await visit(child, level - 1);
     }
   };
-  await visit(tree.root.getAddressed().digest, tree.root.level);
+  await visit(tree.root.getAddressed().cid.multihash.digest, tree.root.level);
   return seen;
 }
 
@@ -180,10 +174,7 @@ async function oneRun(seed: number) {
   const space = average >= 32 ? 3000 : 300;
   const bs = new MemoryBlockstore();
   const tree = createEmptyTree({ average });
-  await bs.put(
-    bucketDigestToCid(tree.root.getAddressed().digest),
-    tree.root.getAddressed().bytes,
-  );
+  await bs.put(tree.root.getAddressed().cid, tree.root.getAddressed().bytes);
   const model = new Map<number, number>();
   // small caps split levels into many yields; from the seed, so the random
   // sequence (and so every other choice) is unchanged
@@ -256,8 +247,8 @@ async function oneRun(seed: number) {
     for await (const d of diff(bs, tree, other, undefined, { concurrency })) {
       entries.push(...d.entries);
       for (const [r, a] of d.buckets) {
-        if (r) removed.add(hex(r.getAddressed().digest));
-        if (a) added.add(hex(a.getAddressed().digest));
+        if (r) removed.add(hex(r.getAddressed().cid.multihash.digest));
+        if (a) added.add(hex(a.getAddressed().cid.multihash.digest));
       }
     }
     const l = label("diff");
@@ -323,26 +314,23 @@ async function oneRun(seed: number) {
       { concurrency },
     )) {
       for (const [, a] of d.buckets)
-        if (a)
-          await bs.put(
-            bucketDigestToCid(a.getAddressed().digest),
-            a.getAddressed().bytes,
-          );
+        if (a) await bs.put(a.getAddressed().cid, a.getAddressed().bytes);
     }
     const expected = new Map(model);
     for (const [k, v] of otherModel)
       if (!expected.has(k) || pickSource) expected.set(k, v);
     const ref = referenceBuild(average, sorted(expected));
-    expect(hex(target.root.getAddressed().digest), label("merge")).toBe(
-      hex(ref.at(-1)![0]!.getAddressed().digest),
-    );
+    expect(
+      hex(target.root.getAddressed().cid.multihash.digest),
+      label("merge"),
+    ).toBe(hex(ref.at(-1)![0]!.getAddressed().cid.multihash.digest));
   }
 
   // sync other into a fresh local store holding only tree
   {
     const local = new MemoryBlockstore();
     for (const d of await reachable(bs, tree)) {
-      const cid = bucketDigestToCid(Uint8Array.from(Buffer.from(d, "hex")));
+      const cid = sha256Cid(Uint8Array.from(Buffer.from(d, "hex")));
       await local.put(cid, await getBytes(bs, cid));
     }
     const target = cloneTree(tree);
@@ -351,13 +339,10 @@ async function oneRun(seed: number) {
     }
     // every bucket of the source tree is now stored locally
     for (const d of digestsOf(referenceBuild(average, sorted(otherModel)))) {
-      const cid = bucketDigestToCid(Uint8Array.from(Buffer.from(d, "hex")));
+      const cid = sha256Cid(Uint8Array.from(Buffer.from(d, "hex")));
       expect(await local.has(cid), label("sync stores " + d)).toBe(true);
     }
-    const reloaded = await loadTree(
-      local,
-      bucketDigestToCid(target.root.getAddressed().digest),
-    );
+    const reloaded = await loadTree(local, target.root.getAddressed().cid);
     for await (const d of diff(local, reloaded, other, bs)) {
       expect(d.entries.length + d.buckets.length, label("sync")).toBe(0);
     }

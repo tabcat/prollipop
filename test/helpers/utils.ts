@@ -1,8 +1,10 @@
 import type { Blockstore } from "interface-blockstore";
-import type { CID } from "multiformats/cid";
+import { CID } from "multiformats/cid";
+import { create as createMultihashDigest } from "multiformats/hashes/digest";
 import { concat } from "uint8arrays";
 import { createIsBoundary } from "../../src/boundary.js";
 import { EncodedEntry } from "../../src/codec.js";
+import { sha256 as sha256Hasher } from "../../src/hashers.js";
 import { DefaultEntry } from "../../src/impls.js";
 import { Entry } from "../../src/interface.js";
 
@@ -45,7 +47,7 @@ export const createBoundaryEntry = (
 
   let i = 0;
   while (i < 10000) {
-    const isBoundary = createIsBoundary(average, l);
+    const isBoundary = createIsBoundary(sha256Hasher, average, l);
     const entry = createEntry(id, val);
 
     if (isBoundary(entry)) {
@@ -110,3 +112,10 @@ export const getBytes = async (
   for await (const chunk of blockstore.get(cid)) chunks.push(chunk);
   return concat(chunks);
 };
+
+/**
+ * The CID of a dag-cbor block with a sha2-256 digest, as prollipop addresses
+ * buckets by default.
+ */
+export const sha256Cid = (digest: Uint8Array): CID =>
+  CID.createV1(0x71, createMultihashDigest(0x12, digest));

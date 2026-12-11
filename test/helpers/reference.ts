@@ -10,8 +10,11 @@
 
 import { encode } from "@ipld/dag-cbor";
 import { sha256 } from "@noble/hashes/sha2.js";
+import { CID } from "multiformats/cid";
+import { create as createMultihashDigest } from "multiformats/hashes/digest";
 import { createIsBoundary } from "../../src/boundary.js";
 import { compareBytes } from "../../src/compare.js";
+import { sha256 as sha256Hasher } from "../../src/hashers.js";
 import { DefaultBucket, DefaultEntry } from "../../src/impls.js";
 import type { Bucket, Entry } from "../../src/interface.js";
 
@@ -64,7 +67,10 @@ const referenceBucket = (
     average,
     level,
     entries,
-    { bytes, digest: sha256(bytes) },
+    {
+      bytes,
+      cid: CID.createV1(0x71, createMultihashDigest(0x12, sha256(bytes))),
+    },
     { isTail, isHead },
   );
 };
@@ -82,7 +88,10 @@ export function referenceBuild(average: number, entries: Entry[]): Bucket[][] {
   let level = 0;
 
   while (true) {
-    const chunks = referenceChunk(createIsBoundary(average, level), entries);
+    const chunks = referenceChunk(
+      createIsBoundary(sha256Hasher, average, level),
+      entries,
+    );
     const buckets = chunks.map((chunk, i) =>
       referenceBucket(average, level, chunk, i === 0, i === chunks.length - 1),
     );
@@ -96,7 +105,7 @@ export function referenceBuild(average: number, entries: Entry[]): Bucket[][] {
       (b) =>
         new DefaultEntry(
           b.entries[b.entries.length - 1]!.key,
-          b.getAddressed().digest,
+          b.getAddressed().cid.multihash.digest,
         ),
     );
     level++;

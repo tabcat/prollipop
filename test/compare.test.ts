@@ -146,16 +146,16 @@ describe("compare", () => {
     describe("compareBucketDigests", () => {
       const bucket1 = {
         getAddressed: () => ({
-          digest: new Uint8Array([1]),
+          cid: { multihash: { digest: new Uint8Array([1]) } },
           bytes: new Uint8Array(),
         }),
-      } as Bucket;
+      } as unknown as Bucket;
       const bucket2 = {
         getAddressed: () => ({
-          digest: new Uint8Array([2]),
+          cid: { multihash: { digest: new Uint8Array([2]) } },
           bytes: new Uint8Array(),
         }),
-      } as Bucket;
+      } as unknown as Bucket;
 
       it("returns the order of the digests if they do not match", () => {
         expect(compareBucketDigests(bucket1, bucket2)).to.equal(-1);

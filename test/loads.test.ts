@@ -8,12 +8,12 @@ import { MemoryBlockstore } from "blockstore-core/memory";
 import { describe, expect, it } from "vitest";
 import { createIsBoundary } from "../src/boundary.js";
 import { diff } from "../src/diff.js";
+import { sha256 as sha256Hasher } from "../src/hashers.js";
 import { DefaultEntry } from "../src/impls.js";
 import { cloneTree, createEmptyTree, loadTree, mutate } from "../src/index.js";
 import type { ProllyTree } from "../src/interface.js";
 import { Update } from "../src/mutate.js";
-import { bucketDigestToCid } from "../src/utils.js";
-import { numberToBytes } from "./helpers/utils.js";
+import { numberToBytes, sha256Cid } from "./helpers/utils.js";
 
 const entryOf = (k: number, v: number) =>
   new DefaultEntry(numberToBytes(k), numberToBytes(v));
@@ -29,11 +29,7 @@ class Counting extends MemoryBlockstore {
 async function apply(bs: MemoryBlockstore, tree: ProllyTree, u: Update[][]) {
   for await (const d of mutate(bs, tree, u))
     for (const [, a] of d.buckets)
-      if (a)
-        await bs.put(
-          bucketDigestToCid(a.getAddressed().digest),
-          a.getAddressed().bytes,
-        );
+      if (a) await bs.put(a.getAddressed().cid, a.getAddressed().bytes);
 }
 
 describe("loads only what it needs", () => {
@@ -79,7 +75,7 @@ describe("loads only what it needs", () => {
 describe("diff rejects a child below its lower range bound", () => {
   it("rejects", async () => {
     const average = 4;
-    const isB = createIsBoundary(average, 0);
+    const isB = createIsBoundary(sha256Hasher, average, 0);
     const e = (k: number) => entryOf(k, 0);
     // x0 not a boundary, a a boundary (so X = [x0, a] closes at a)
     let x0 = -1,
@@ -92,7 +88,7 @@ describe("diff rejects a child below its lower range bound", () => {
     const bs = new MemoryBlockstore();
     const store = async (bytes: Uint8Array) => {
       const d = sha256(bytes);
-      await bs.put(bucketDigestToCid(d), bytes);
+      await bs.put(sha256Cid(d), bytes);
       return d;
     };
     const X = await store(
@@ -125,7 +121,7 @@ describe("diff rejects a child below its lower range bound", () => {
       ],
     });
     await store(rootBytes);
-    const bad = await loadTree(bs, bucketDigestToCid(sha256(rootBytes)));
+    const bad = await loadTree(bs, sha256Cid(sha256(rootBytes)));
     const drain = async () => {
       for await (const _ of diff(bs, createEmptyTree({ average }), bad)) {
         // drain

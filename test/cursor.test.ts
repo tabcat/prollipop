@@ -19,6 +19,7 @@ import {
   preMove,
   preWrite,
 } from "../src/cursor/internal.js";
+import { defaultHashers } from "../src/hashers.js";
 import { createBucket } from "../src/utils.js";
 import { createProllyTreeEntry } from "./helpers/build-tree.js";
 import {
@@ -41,13 +42,19 @@ vi.mock("../src/boundary.js");
 describe("cursor", () => {
   describe("createCursor", () => {
     it("creates a new cursor instance", () => {
-      const cursor = createCursor(blockstore, { root: bucket });
+      const cursor = createCursor(blockstore, {
+        root: bucket,
+        ...defaultHashers,
+      });
       expect(cursor.currentIndex).to.equal(0);
       expect(cursor.isDone).to.equal(false);
     });
 
     it("creates a new cursor instance for an empty bucket", () => {
-      const cursor = createCursor(blockstore, { root: emptyBucket });
+      const cursor = createCursor(blockstore, {
+        root: emptyBucket,
+        ...defaultHashers,
+      });
       expect(cursor.currentIndex).to.equal(-1);
       expect(cursor.isDone).to.equal(true);
     });
@@ -150,7 +157,10 @@ describe("cursor", () => {
         });
 
         it("throws if called on empty bucket", () => {
-          const cursor = createCursor(blockstore, { root: emptyBucket });
+          const cursor = createCursor(blockstore, {
+            root: emptyBucket,
+            ...defaultHashers,
+          });
           expect(() => getCurrentEntry(cursor)).toThrow(
             "there is no current entry.",
           );
@@ -159,20 +169,32 @@ describe("cursor", () => {
 
       describe("buckets", () => {
         it("returns an array of buckets from root to current bucket", async () => {
-          const leaf = createBucket(average, 0, oddTreeEntries.slice(0, 2), {
-            isTail: true,
-            isHead: false,
-          });
+          const leaf = createBucket(
+            average,
+            0,
+            oddTreeEntries.slice(0, 2),
+            {
+              isTail: true,
+              isHead: false,
+            },
+            defaultHashers,
+          );
           expect(cursor.currentBuckets).to.deep.equal([oddTree.root, leaf]);
         });
       });
 
       describe("currentBucket", () => {
         it("returns the current bucket", () => {
-          const leaf = createBucket(average, 0, oddTreeEntries.slice(0, 2), {
-            isTail: true,
-            isHead: false,
-          });
+          const leaf = createBucket(
+            average,
+            0,
+            oddTreeEntries.slice(0, 2),
+            {
+              isTail: true,
+              isHead: false,
+            },
+            defaultHashers,
+          );
           expect(getCurrentBucket(cursor)).to.deep.equal(leaf);
         });
       });
@@ -188,7 +210,10 @@ describe("cursor", () => {
       });
 
       it("wraps cursor writes with check if done", async () => {
-        const cursor = createCursor(blockstore, { root: emptyBucket });
+        const cursor = createCursor(blockstore, {
+          root: emptyBucket,
+          ...defaultHashers,
+        });
 
         expect(cursor.isDone).to.equal(true);
 
@@ -206,7 +231,10 @@ describe("cursor", () => {
 
       describe("next", () => {
         it("sets cursor to done if last entry on level", async () => {
-          const cursor = createCursor(blockstore, { root: bucket });
+          const cursor = createCursor(blockstore, {
+            root: bucket,
+            ...defaultHashers,
+          });
 
           expect(cursor.currentIndex).to.equal(0);
           expect(cursor.isDone).to.equal(false);
@@ -275,20 +303,32 @@ describe("cursor", () => {
           await nextBucket(cursor, 0);
 
           expect(getCurrentBucket(cursor)).to.deep.equal(
-            createBucket(average, 0, oddTreeEntries.slice(0, 2), {
-              isTail: true,
-              isHead: false,
-            }),
+            createBucket(
+              average,
+              0,
+              oddTreeEntries.slice(0, 2),
+              {
+                isTail: true,
+                isHead: false,
+              },
+              defaultHashers,
+            ),
           );
           expect(getCurrentLevel(cursor)).to.equal(0);
 
           await nextBucket(cursor);
 
           expect(getCurrentBucket(cursor)).to.deep.equal(
-            createBucket(average, 0, oddTreeEntries.slice(2, 4), {
-              isTail: false,
-              isHead: true,
-            }),
+            createBucket(
+              average,
+              0,
+              oddTreeEntries.slice(2, 4),
+              {
+                isTail: false,
+                isHead: true,
+              },
+              defaultHashers,
+            ),
           );
           expect(getCurrentLevel(cursor)).to.equal(0);
         });
@@ -299,10 +339,16 @@ describe("cursor", () => {
           await nextBucket(cursor, 0);
 
           expect(getCurrentBucket(cursor)).to.deep.equal(
-            createBucket(average, 0, oddTreeEntries.slice(0, 2), {
-              isTail: true,
-              isHead: false,
-            }),
+            createBucket(
+              average,
+              0,
+              oddTreeEntries.slice(0, 2),
+              {
+                isTail: true,
+                isHead: false,
+              },
+              defaultHashers,
+            ),
           );
           expect(getCurrentLevel(cursor)).to.equal(0);
           expect(cursor.currentIndex).to.equal(0);
@@ -429,7 +475,10 @@ describe("cursor", () => {
     });
 
     it("creates a new cursor state for an empty tree", () => {
-      const state = createCursorState(blockstore, { root: emptyBucket });
+      const state = createCursorState(blockstore, {
+        root: emptyBucket,
+        ...defaultHashers,
+      });
       expect(state.currentIndex).to.equal(-1);
       expect(state.isDone).to.equal(true);
       expect(state.isLocked).to.equal(false);

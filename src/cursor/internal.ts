@@ -1,4 +1,4 @@
-import { compareBytes, compareKeys } from "../compare.js";
+import { compareKeys } from "../compare.js";
 import {
   AbortOptions,
   Await,
@@ -8,8 +8,9 @@ import {
   Entry,
   KeyRange,
   ProllyTree,
+  TreeHashers,
 } from "../interface.js";
-import { loadBucket } from "../utils.js";
+import { childCid, loadBucket } from "../utils.js";
 
 interface CursorWriter {
   (state: CursorState, level: number): Await<void>;
@@ -61,6 +62,7 @@ export const preMove = (
 
 export interface CursorState {
   blockstore: Blockfetcher;
+  hashers: TreeHashers;
   currentBuckets: Bucket[];
   currentIndex: number;
   isDone: boolean;
@@ -81,6 +83,10 @@ export const createCursorState = (
 
   return {
     blockstore,
+    hashers: {
+      addressHasher: tree.addressHasher,
+      boundaryHasher: tree.boundaryHasher,
+    },
     currentBuckets,
     currentIndex,
     isDone: currentIndex === -1,
@@ -198,15 +204,13 @@ export const moveDown = async (
   guide = guide ?? (() => 0);
 
   while (level < getCurrentLevel(state)) {
-    const { val } = getCurrentEntry(state);
+    const entry = getCurrentEntry(state);
+    const cid = childCid(entry, state.hashers);
     const bucket = getCurrentBucket(state);
 
     // previousBuckets runs from the root down, like currentBuckets
     const cached = previousBuckets?.[state.currentBuckets.length];
-    if (
-      cached != null &&
-      compareBytes(cached.getAddressed().digest, val) === 0
-    ) {
+    if (cached != null && cached.getAddressed().cid.equals(cid)) {
       state.currentBuckets.push(cached);
     } else {
       const expected = {
@@ -218,11 +222,12 @@ export const moveDown = async (
       };
       const lowerBucket = await loadBucket(
         state.blockstore,
-        val,
+        cid,
         {
           isTail: underflows(state) && bucket.getContext().isTail,
           isHead: overflows(state) && bucket.getContext().isHead,
         },
+        state.hashers,
         expected,
         { signal: state.signal },
       );

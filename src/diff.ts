@@ -20,6 +20,7 @@
  */
 
 import { Diff, ExclusiveDiff } from "@tabcat/sorted-sets/difference";
+import type { CID } from "multiformats/cid";
 import { compareBytes, compareKeys, sortBucketDiffs } from "./compare.js";
 import {
   AbortOptions,
@@ -28,9 +29,10 @@ import {
   Context,
   Entry,
   ProllyTree,
+  TreeHashers,
 } from "./interface.js";
 import { entryDiff } from "./mutate.js";
-import { PlacedBucket, loadBucket, pushAll, toHex } from "./utils.js";
+import { PlacedBucket, childCid, loadBucket, pushAll, toHex } from "./utils.js";
 
 export type EntryDiff = Diff<Entry>;
 export type BucketDiff = ExclusiveDiff<Bucket>;
@@ -56,7 +58,7 @@ export const createProllyTreeDiff = (): ProllyTreeDiff => ({
  * shared buckets that moved, are loaded.
  */
 interface Ref {
-  digest: Uint8Array;
+  cid: CID;
   hex: string;
   place: PlacedBucket["rangeMin"];
   maxKey: Entry["key"] | "MAX_KEY";
@@ -67,8 +69,8 @@ interface Ref {
 }
 
 const rootRef = (root: Bucket): Ref => ({
-  digest: root.getAddressed().digest,
-  hex: toHex(root.getAddressed().digest),
+  cid: root.getAddressed().cid,
+  hex: toHex(root.getAddressed().cid.bytes),
   place: "MIN_KEY",
   maxKey: "MAX_KEY",
   context: { isTail: true, isHead: true },
@@ -84,22 +86,26 @@ const rootRef = (root: Bucket): Ref => ({
 const childRefs = (
   bucket: Bucket,
   rangeMin: Ref["place"],
+  hashers: TreeHashers,
   { isTail, isHead }: Context = bucket.getContext(),
 ): Ref[] => {
   const entries = bucket.entries;
 
-  return entries.map((entry, i) => ({
-    digest: entry.val,
-    hex: toHex(entry.val),
-    place: i === 0 ? rangeMin : entries[i - 1]!.key,
-    maxKey: entry.key,
-    context: {
-      isTail: isTail && i === 0,
-      isHead: isHead && i === entries.length - 1,
-    },
-    average: bucket.average,
-    level: bucket.level - 1,
-  }));
+  return entries.map((entry, i) => {
+    const cid = childCid(entry, hashers);
+    return {
+      cid,
+      hex: toHex(cid.bytes),
+      place: i === 0 ? rangeMin : entries[i - 1]!.key,
+      maxKey: entry.key,
+      context: {
+        isTail: isTail && i === 0,
+        isHead: isHead && i === entries.length - 1,
+      },
+      average: bucket.average,
+      level: bucket.level - 1,
+    };
+  });
 };
 
 /**
@@ -108,19 +114,29 @@ const childRefs = (
 const load = async (
   blockstore: Blockfetcher,
   ref: Ref,
+  hashers: TreeHashers,
   options?: AbortOptions,
 ): Promise<Bucket> =>
   ref.bucket ??
   loadBucket(
     blockstore,
-    ref.digest,
+    ref.cid,
     ref.context,
+    hashers,
     {
       prefix: { average: ref.average, level: ref.level },
       range: [ref.place, ref.maxKey],
     },
     options,
   );
+
+/**
+ * Whether two trees share average and hashers, so they can be compared.
+ */
+export const sameSettings = (a: ProllyTree, b: ProllyTree): boolean =>
+  a.root.average === b.root.average &&
+  a.addressHasher.code === b.addressHasher.code &&
+  a.boundaryHasher.code === b.boundaryHasher.code;
 
 const samePlace = (a: Ref, b: Ref): boolean =>
   compareKeys(a.place, b.place) === 0 &&
@@ -163,6 +179,7 @@ async function descend(
   root: Bucket,
   level: number,
   concurrency: number,
+  hashers: TreeHashers,
   options?: AbortOptions,
 ): Promise<[Ref[], Bucket[]]> {
   let frontier: Ref[] = [rootRef(root)];
@@ -173,11 +190,11 @@ async function descend(
     const next: Ref[] = [];
     for await (const [ref, bucket] of loadInOrder(
       frontier,
-      (ref) => load(blockstore, ref, options),
+      (ref) => load(blockstore, ref, hashers, options),
       concurrency,
     )) {
       passed.push(bucket);
-      pushAll(next, childRefs(bucket, ref.place));
+      pushAll(next, childRefs(bucket, ref.place, hashers));
     }
     frontier = next;
   }
@@ -233,7 +250,11 @@ export async function* diff(
   if (!Number.isInteger(concurrency) || concurrency < 1) {
     throw new RangeError("concurrency must be a positive integer.");
   }
+  if (!sameSettings(left, right)) {
+    throw new Error("Provided trees are not compatible.");
+  }
   const rightStore = rightBlockstore ?? blockstore;
+  const hashers: TreeHashers = left;
 
   const level = Math.min(left.root.level, right.root.level);
 
@@ -242,6 +263,7 @@ export async function* diff(
     left.root,
     level,
     concurrency,
+    hashers,
     options,
   );
   let [rights, rightPassed] = await descend(
@@ -249,6 +271,7 @@ export async function* diff(
     right.root,
     level,
     concurrency,
+    hashers,
     options,
   );
 
@@ -287,11 +310,11 @@ export async function* diff(
     const nextMoved: [Ref, Ref][] = [];
     for await (const [[r, twin], bucket] of loadInOrder(
       moved,
-      ([r]) => load(blockstore, r, options),
+      ([r]) => load(blockstore, r, hashers, options),
       concurrency,
     )) {
-      const twins = childRefs(bucket, twin.place, twin.context);
-      childRefs(bucket, r.place, r.context).forEach((c, i) => {
+      const twins = childRefs(bucket, twin.place, hashers, twin.context);
+      childRefs(bucket, r.place, hashers, r.context).forEach((c, i) => {
         if (!samePlace(c, twins[i]!)) nextMoved.push([c, twins[i]!]);
       });
     }
@@ -310,7 +333,7 @@ export async function* diff(
       .sort(
         (a, b) =>
           compareKeys(a.ref.place, b.ref.place) ||
-          compareBytes(a.ref.digest, b.ref.digest),
+          compareBytes(a.ref.cid.bytes, b.ref.cid.bytes),
       );
 
     const nextLefts: Ref[] = [];
@@ -357,7 +380,8 @@ export async function* diff(
     let read = 0;
     for await (const [{ ref, left }, bucket] of loadInOrder(
       sides,
-      ({ ref, left }) => load(left ? blockstore : rightStore, ref, options),
+      ({ ref, left }) =>
+        load(left ? blockstore : rightStore, ref, hashers, options),
       concurrency,
     )) {
       buckets.push(left ? [bucket, null] : [null, bucket]);
@@ -367,7 +391,10 @@ export async function* diff(
       if (l === 0) {
         pushAll(left ? pendingLeft : pendingRight, bucket.entries);
       } else {
-        pushAll(left ? nextLefts : nextRights, childRefs(bucket, ref.place));
+        pushAll(
+          left ? nextLefts : nextRights,
+          childRefs(bucket, ref.place, hashers),
+        );
       }
 
       if (++read % concurrency === 0) {

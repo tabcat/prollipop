@@ -20,14 +20,12 @@ import {
 } from "../src/index.js";
 import { Entry, ProllyTree } from "../src/interface.js";
 import { Update } from "../src/mutate.js";
-import { bucketDigestToCid } from "../src/utils.js";
 import { numberToBytes } from "./helpers/utils.js";
 
 const entryOf = (k: number): Entry =>
   new DefaultEntry(numberToBytes(k), numberToBytes(k));
 
-const rootCid = (tree: ProllyTree) =>
-  bucketDigestToCid(tree.root.getAddressed().digest);
+const rootCid = (tree: ProllyTree) => tree.root.getAddressed().cid;
 
 const apply = async (
   blockstore: LevelBlockstore,
@@ -37,8 +35,8 @@ const apply = async (
   for await (const { buckets } of mutate(blockstore, tree, [updates])) {
     for (const [, added] of buckets) {
       if (added != null) {
-        const { digest, bytes } = added.getAddressed();
-        await blockstore.put(bucketDigestToCid(digest), bytes);
+        const { cid, bytes } = added.getAddressed();
+        await blockstore.put(cid, bytes);
       }
     }
   }

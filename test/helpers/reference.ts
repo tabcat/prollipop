@@ -14,9 +14,9 @@ import { CID } from "multiformats/cid";
 import { create as createMultihashDigest } from "multiformats/hashes/digest";
 import { createIsBoundary } from "../../src/boundary.js";
 import { compareBytes } from "../../src/compare.js";
-import { sha256 as sha256Hasher } from "../../src/hashers.js";
 import { DefaultBucket, DefaultEntry } from "../../src/impls.js";
 import type { Bucket, Entry } from "../../src/interface.js";
+import { sha256 as sha256Hasher } from "./hashers.js";
 
 /**
  * Split one level's entries into buckets: an entry closes its bucket iff it

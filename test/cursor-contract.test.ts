@@ -17,9 +17,9 @@ import {
   resetToKey,
   skipToKey,
 } from "../src/cursor/index.js";
-import { sha256 as sha256Hasher } from "../src/hashers.js";
 import { DefaultEntry, DefaultProllyTree } from "../src/impls.js";
 import type { Bucket } from "../src/interface.js";
+import { sha256 as sha256Hasher } from "./helpers/hashers.js";
 import { referenceBuild } from "./helpers/reference.js";
 import { numberToBytes, valueOf } from "./helpers/utils.js";
 

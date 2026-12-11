@@ -4,11 +4,11 @@ import * as raw from "multiformats/codecs/raw";
 import { identity } from "multiformats/hashes/identity";
 import { describe, expect, it } from "vitest";
 import { diff } from "../src/diff.js";
-import { defaultHashers } from "../src/hashers.js";
 import { DefaultEntry } from "../src/impls.js";
 import { cloneTree, createEmptyTree, mutate, search } from "../src/index.js";
 import { Bucket, Entry, ProllyTree } from "../src/interface.js";
 import { toKey } from "../src/utils.js";
+import { testHashers } from "./helpers/hashers.js";
 
 /**
  * !!!
@@ -27,7 +27,7 @@ describe("usage", () => {
     /**
      * Create a new, empty tree. Trees have one property `root`, which is the root bucket of the tree.
      */
-    const tree = createEmptyTree();
+    const tree = createEmptyTree(testHashers);
 
     /**
      * Clone a tree. The clone will not be affected if the first tree is mutated.
@@ -191,7 +191,7 @@ describe("usage", () => {
       /**
        * The last bucket of local and remote will be the root of the tree, respectively.
        */
-      clone2 = cloneTree({ root: lastRemote!, ...defaultHashers });
+      clone2 = cloneTree({ root: lastRemote!, ...testHashers });
     }
 
     expect(tree).to.deep.equal(clone2!);

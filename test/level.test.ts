@@ -20,6 +20,7 @@ import {
 } from "../src/index.js";
 import { Entry, ProllyTree } from "../src/interface.js";
 import { Update } from "../src/mutate.js";
+import { testHasherList, testHashers } from "./helpers/hashers.js";
 import { numberToBytes, valueOf } from "./helpers/utils.js";
 
 const entryOf = (k: number): Entry =>
@@ -74,14 +75,16 @@ describe("LevelDB blockstores", () => {
 
   it("mutates, syncs and reloads with LevelDB stores", async () => {
     const ids = Array.from({ length: 5_000 }, (_, i) => i);
-    const source = createEmptyTree({ average: 32 });
+    const source = createEmptyTree({ ...testHashers, average: 32 });
     await apply(a, source, ids.map(entryOf));
 
-    const target = createEmptyTree({ average: 32 });
+    const target = createEmptyTree({ ...testHashers, average: 32 });
     for await (const _ of sync(b, target, source, a)) {
       // drain
     }
-    const reloaded = await loadTree(b, rootCid(source));
+    const reloaded = await loadTree(b, rootCid(source), {
+      hashers: testHasherList,
+    });
     expect((await readAll(b, reloaded)).map((e) => e.key)).toEqual(
       ids.map(numberToBytes),
     );
@@ -97,7 +100,9 @@ describe("LevelDB blockstores", () => {
       // drain
     }
     expect(rootCid(synced)).toEqual(rootCid(source));
-    const again = await loadTree(b, rootCid(synced));
+    const again = await loadTree(b, rootCid(synced), {
+      hashers: testHasherList,
+    });
     expect((await readAll(b, again)).length).toBe(ids.length - removed.length);
   });
 });

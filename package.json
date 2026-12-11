@@ -75,13 +75,13 @@
   "license": "MIT",
   "dependencies": {
     "@ipld/dag-cbor": "^11.0.0",
-    "@noble/hashes": "^2.0.0",
     "@tabcat/sorted-sets": "^4.2.2",
     "interface-blockstore": "^7.0.1",
     "multiformats": "^14.0.8",
     "uint8arrays": "^6.1.1"
   },
   "devDependencies": {
+    "@noble/hashes": "^2.0.0",
     "blockstore-core": "^7.0.1",
     "blockstore-level": "^4",
     "husky": "^9.1.7",

@@ -25,6 +25,7 @@ import {
 } from "../src/index.js";
 import type { Entry, KeyLike, ProllyTree } from "../src/interface.js";
 import { Update } from "../src/mutate.js";
+import { testHasherList, testHashers } from "./helpers/hashers.js";
 import { referenceBuild, referenceEntryDiff } from "./helpers/reference.js";
 import {
   getBytes,
@@ -180,7 +181,7 @@ async function oneRun(seed: number) {
   const average = [2, 3, 4, 8, 32][Math.floor(rnd() * 5)]!;
   const space = average >= 32 ? 3000 : 300;
   const bs = new MemoryBlockstore();
-  const tree = createEmptyTree({ average });
+  const tree = createEmptyTree({ ...testHashers, average });
   await bs.put(tree.root.getAddressed().cid, tree.root.getAddressed().bytes);
   const model = new Map<number, number>();
   // small caps split levels into many yields; from the seed, so the random
@@ -238,7 +239,7 @@ async function oneRun(seed: number) {
   }
 
   // a second tree for diff, merge and sync
-  const other = createEmptyTree({ average });
+  const other = createEmptyTree({ ...testHashers, average });
   const otherModel = new Map<number, number>();
   for (let k = 0; k < space; k++)
     if (rnd() < 0.3) otherModel.set(k, Math.floor(rnd() * 4));
@@ -350,7 +351,9 @@ async function oneRun(seed: number) {
       const cid = sha256Cid(Uint8Array.from(Buffer.from(d, "hex")));
       expect(await local.has(cid), label("sync stores " + d)).toBe(true);
     }
-    const reloaded = await loadTree(local, target.root.getAddressed().cid);
+    const reloaded = await loadTree(local, target.root.getAddressed().cid, {
+      hashers: testHasherList,
+    });
     for await (const d of diff(local, reloaded, other, bs)) {
       expect(d.entries.length + d.buckets.length, label("sync")).toBe(0);
     }

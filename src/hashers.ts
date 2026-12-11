@@ -1,31 +1,13 @@
 import { code as cborCode } from "@ipld/dag-cbor";
-import { sha256 as nobleSha256 } from "@noble/hashes/sha2.js";
 import { CID } from "multiformats/cid";
 import { create as createMultihashDigest } from "multiformats/hashes/digest";
-import type { Hasher, TreeHashers } from "./interface.js";
+import type { Hasher } from "./interface.js";
 
 /**
- * sha2-256 (multihash code 0x12), the default for both of a tree's hashers.
+ * The hasher in `hashers` for a multihash code.
  */
-export const sha256: Hasher = {
-  code: 0x12,
-  digest: (bytes) => nobleSha256(bytes),
-};
-
-export const defaultHashers: TreeHashers = {
-  addressHasher: sha256,
-  boundaryHasher: sha256,
-};
-
-/**
- * The hasher for a multihash code: sha2-256, or one of `hashers`.
- */
-export const resolveHasher = (
-  code: number,
-  hashers: Hasher[] | undefined,
-): Hasher => {
-  if (code === sha256.code) return sha256;
-  const hasher = hashers?.find((h) => h.code === code);
+export const resolveHasher = (code: number, hashers: Hasher[]): Hasher => {
+  const hasher = hashers.find((h) => h.code === code);
   if (hasher == null) {
     throw new Error(`no hasher for multihash code 0x${code.toString(16)}`);
   }

@@ -2,7 +2,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { describe, expect, it } from "vitest";
 import { createIsBoundary } from "../src/boundary.js";
 import { MAX_UINT32 } from "../src/constants.js";
-import { sha256 as sha256Hasher } from "../src/hashers.js";
+import { sha256 as sha256Hasher } from "./helpers/hashers.js";
 import { createEntry, numberToBytes } from "./helpers/utils.js";
 
 const average = 2;

@@ -8,11 +8,15 @@ import { MemoryBlockstore } from "blockstore-core/memory";
 import { describe, expect, it } from "vitest";
 import { createIsBoundary } from "../src/boundary.js";
 import { diff } from "../src/diff.js";
-import { sha256 as sha256Hasher } from "../src/hashers.js";
 import { DefaultEntry } from "../src/impls.js";
 import { cloneTree, createEmptyTree, loadTree, mutate } from "../src/index.js";
 import type { ProllyTree } from "../src/interface.js";
 import { Update } from "../src/mutate.js";
+import {
+  sha256 as sha256Hasher,
+  testHasherList,
+  testHashers,
+} from "./helpers/hashers.js";
 import { numberToBytes, sha256Cid, valueOf } from "./helpers/utils.js";
 
 const entryOf = (k: number, v: number) =>
@@ -35,7 +39,7 @@ async function apply(bs: MemoryBlockstore, tree: ProllyTree, u: Update[][]) {
 describe("loads only what it needs", () => {
   it("mutate: point updates load O(height) buckets per window", async () => {
     const bs = new Counting();
-    const tree = createEmptyTree({ average: 32 });
+    const tree = createEmptyTree({ ...testHashers, average: 32 });
     const N = 50_000;
     await apply(bs, tree, [Array.from({ length: N }, (_, i) => entryOf(i, 0))]);
     const height = tree.root.level;
@@ -58,7 +62,7 @@ describe("loads only what it needs", () => {
 
   it("diff: loads only differing buckets", async () => {
     const bs = new Counting();
-    const left = createEmptyTree({ average: 32 });
+    const left = createEmptyTree({ ...testHashers, average: 32 });
     await apply(bs, left, [
       Array.from({ length: 50_000 }, (_, i) => entryOf(i, 0)),
     ]);
@@ -127,9 +131,15 @@ describe("diff rejects a child below its lower range bound", () => {
       ],
     });
     await store(rootBytes);
-    const bad = await loadTree(bs, sha256Cid(sha256(rootBytes)));
+    const bad = await loadTree(bs, sha256Cid(sha256(rootBytes)), {
+      hashers: testHasherList,
+    });
     const drain = async () => {
-      for await (const _ of diff(bs, createEmptyTree({ average }), bad)) {
+      for await (const _ of diff(
+        bs,
+        createEmptyTree({ ...testHashers, average }),
+        bad,
+      )) {
         // drain
       }
     };
@@ -143,7 +153,7 @@ describe("search and range descend once", () => {
   it("load exactly the key's path from a fresh cursor", async () => {
     const { search, range } = await import("../src/index.js");
     const bs = new Counting();
-    const tree = createEmptyTree({ average: 4 });
+    const tree = createEmptyTree({ ...testHashers, average: 4 });
     const N = 3000;
     await apply(bs, tree, [Array.from({ length: N }, (_, i) => entryOf(i, 0))]);
     const height = tree.root.level;

@@ -7,12 +7,13 @@ import { describe, expect, it } from "vitest";
 import { DefaultEntry } from "../src/impls.js";
 import { createEmptyTree, mutate, sync } from "../src/index.js";
 import type { ProllyTree } from "../src/interface.js";
+import { testHashers } from "./helpers/hashers.js";
 import { numberToBytes, valueOf } from "./helpers/utils.js";
 
 const entryOf = (k: number, v = 0) =>
   new DefaultEntry(numberToBytes(k), valueOf(v));
 async function build(bs: MemoryBlockstore, n: number, average = 4) {
-  const tree = createEmptyTree({ average });
+  const tree = createEmptyTree({ ...testHashers, average });
   for await (const d of mutate(bs, tree, [
     Array.from({ length: n }, (_, i) => entryOf(i * 2)),
   ]))
@@ -38,7 +39,10 @@ describe("sync writes", () => {
       }
     }
     const target = new Failing();
-    const targetTree: ProllyTree = createEmptyTree({ average: 4 });
+    const targetTree: ProllyTree = createEmptyTree({
+      ...testHashers,
+      average: 4,
+    });
     const unhandled: unknown[] = [];
     const onUnhandled = (e: unknown) => unhandled.push(e);
     process.on("unhandledRejection", onUnhandled);

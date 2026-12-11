@@ -1,6 +1,5 @@
 import { MemoryBlockstore } from "blockstore-core";
 import { describe, expect, it, vi } from "vitest";
-import { defaultHashers, sha256 as sha256Hasher } from "../src/hashers.js";
 import { DefaultEntry, DefaultProllyTree } from "../src/impls.js";
 import {
   cloneTree,
@@ -21,6 +20,11 @@ import {
   level,
   tree,
 } from "./helpers/constants.js";
+import {
+  sha256 as sha256Hasher,
+  testHasherList,
+  testHashers,
+} from "./helpers/hashers.js";
 import { oddTree, oddTreeEntries, oddTreeState } from "./helpers/odd-tree.js";
 import { createKey, getBytes, valueOf } from "./helpers/utils.js";
 
@@ -29,14 +33,14 @@ vi.mock("../src/boundary.js");
 describe("index", () => {
   describe("createEmptyTree", () => {
     it("returns an empty tree", () => {
-      expect(createEmptyTree()).to.deep.equal(
+      expect(createEmptyTree(testHashers)).to.deep.equal(
         new DefaultProllyTree(
           createBucket(
             average,
             level,
             [],
             { isTail: true, isHead: true },
-            defaultHashers,
+            testHashers,
           ),
           sha256Hasher,
           sha256Hasher,
@@ -50,7 +54,9 @@ describe("index", () => {
       const blockstore = new MemoryBlockstore();
       const { cid, bytes } = tree.root.getAddressed();
       blockstore.put(cid, bytes);
-      const loadedTree = await loadTree(blockstore, cid);
+      const loadedTree = await loadTree(blockstore, cid, {
+        hashers: testHasherList,
+      });
       expect(loadedTree).to.deep.equal(tree);
     });
   });
@@ -146,7 +152,7 @@ describe("index", () => {
 
   describe("merge", () => {
     it("merges two trees", async () => {
-      const emptryTree = createEmptyTree();
+      const emptryTree = createEmptyTree(testHashers);
 
       expect(emptryTree).to.not.deep.equal(tree);
 
@@ -167,7 +173,7 @@ describe("index", () => {
           level,
           [entry2],
           { isTail: true, isHead: true },
-          defaultHashers,
+          testHashers,
         ),
         sha256Hasher,
         sha256Hasher,
@@ -194,7 +200,7 @@ describe("index", () => {
   describe("sync", () => {
     it("fetches missing blocks and adds them to the local blockstore", async () => {
       const localBlockstore = new MemoryBlockstore();
-      const target = createEmptyTree({ average });
+      const target = createEmptyTree({ ...testHashers, average });
 
       expect(target).to.not.deep.equal(tree);
 
@@ -221,7 +227,7 @@ describe("index", () => {
         has: async (key: Parameters<MemoryBlockstore["has"]>[0]) =>
           memory.has(key),
       }) as MemoryBlockstore;
-      const target = createEmptyTree({ average });
+      const target = createEmptyTree({ ...testHashers, average });
 
       const { cid, bytes } = tree.root.getAddressed();
 

@@ -5,8 +5,8 @@ import { CID } from "multiformats";
 import { create as createMultihashDigest } from "multiformats/hashes/digest";
 import * as sha2 from "multiformats/hashes/sha2";
 import { EncodedEntry } from "../../src/codec.js";
-import { sha256 as sha256Hasher } from "../../src/hashers.js";
 import { DefaultBucket, DefaultProllyTree } from "../../src/impls.js";
+import { sha256 as sha256Hasher } from "./hashers.js";
 import { createEncodedEntry, createEntry, createKey } from "./utils.js";
 
 export const blockstore = new MemoryBlockstore();

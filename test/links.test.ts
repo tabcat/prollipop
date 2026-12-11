@@ -20,6 +20,7 @@ import {
 } from "../src/index.js";
 import { Entry, ProllyTree } from "../src/interface.js";
 import { Update } from "../src/mutate.js";
+import { testHasherList, testHashers } from "./helpers/hashers.js";
 import {
   getBytes,
   numberToBytes,
@@ -79,7 +80,7 @@ const drain = async (it: AsyncIterable<unknown>): Promise<void> => {
 describe("CID links", () => {
   it("a dag-cbor link walk reaches every bucket and value", async () => {
     const blockstore = new MemoryBlockstore();
-    const tree = createEmptyTree({ average: 4 });
+    const tree = createEmptyTree({ ...testHashers, average: 4 });
     const ids = Array.from({ length: 3_000 }, (_, i) => i);
     await apply(
       blockstore,
@@ -122,7 +123,7 @@ describe("CID links", () => {
       ),
     ];
     const a = new MemoryBlockstore();
-    const source = createEmptyTree({ average: 4 });
+    const source = createEmptyTree({ ...testHashers, average: 4 });
     await apply(
       a,
       source,
@@ -130,8 +131,12 @@ describe("CID links", () => {
     );
 
     const b = new MemoryBlockstore();
-    await drain(sync(b, createEmptyTree({ average: 4 }), source, a));
-    const reloaded = await loadTree(b, source.root.getAddressed().cid);
+    await drain(
+      sync(b, createEmptyTree({ ...testHashers, average: 4 }), source, a),
+    );
+    const reloaded = await loadTree(b, source.root.getAddressed().cid, {
+      hashers: testHasherList,
+    });
     const vals = (await readAll(b, reloaded)).map((e) => e.val);
     expect(vals.map((v) => v.bytes)).toEqual(forms.map((f) => f.bytes));
   });
@@ -142,7 +147,7 @@ describe("CID links", () => {
     const v1 = v0.toV1();
     const key = numberToBytes(1);
     const blockstore = new MemoryBlockstore();
-    const tree = createEmptyTree({ average: 4 });
+    const tree = createEmptyTree({ ...testHashers, average: 4 });
     await apply(blockstore, tree, [new DefaultEntry(key, v1)]);
 
     await apply(blockstore, tree, [{ key, val: v0, strict: true }]);
@@ -174,7 +179,7 @@ describe("CID links", () => {
     for (const [name, link] of bad) {
       it(name, async () => {
         const blockstore = new MemoryBlockstore();
-        const tree = createEmptyTree({ average: 4 });
+        const tree = createEmptyTree({ ...testHashers, average: 4 });
         await apply(
           blockstore,
           tree,
@@ -193,7 +198,9 @@ describe("CID links", () => {
         const cid = sha256Cid(nobleSha256(bytes));
         await blockstore.put(cid, bytes);
 
-        await expect(loadTree(blockstore, cid)).rejects.toThrow(cid.toString());
+        await expect(
+          loadTree(blockstore, cid, { hashers: testHasherList }),
+        ).rejects.toThrow(cid.toString());
       });
     }
   });

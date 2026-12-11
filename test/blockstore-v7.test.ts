@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import { DefaultEntry } from "../src/impls.js";
 import { createEmptyTree, loadTree, mutate, range } from "../src/index.js";
 import { Entry, ProllyTree } from "../src/interface.js";
+import { testHasherList, testHashers } from "./helpers/hashers.js";
 import { getBytes, numberToBytes, valueOf } from "./helpers/utils.js";
 
 const entryOf = (k: number): Entry =>
@@ -19,7 +20,7 @@ const buildTree = async (
   blockstore: MemoryBlockstore,
   ids: number[],
 ): Promise<{ tree: ProllyTree; root: CID }> => {
-  const tree = createEmptyTree({ average: 4 });
+  const tree = createEmptyTree({ ...testHashers, average: 4 });
   for await (const { buckets } of mutate(blockstore, tree, [
     ids.map(entryOf),
   ])) {
@@ -64,16 +65,16 @@ describe("interface-blockstore v7", () => {
       },
     };
 
-    const tree = await loadTree(chunked, root);
+    const tree = await loadTree(chunked, root, { hashers: testHasherList });
     const entries = await readAll(chunked, tree);
     expect(entries.map((e) => e.key)).toEqual(ids.map(numberToBytes));
   });
 
   it("names a missing bucket", async () => {
     const { root } = await buildTree(new MemoryBlockstore(), [1, 2, 3]);
-    await expect(loadTree(new MemoryBlockstore(), root)).rejects.toThrow(
-      `Bucket not found in blockstore: ${root}.`,
-    );
+    await expect(
+      loadTree(new MemoryBlockstore(), root, { hashers: testHasherList }),
+    ).rejects.toThrow(`Bucket not found in blockstore: ${root}.`);
   });
 
   it("names a missing bucket when an async get throws on first read", async () => {
@@ -87,9 +88,9 @@ describe("interface-blockstore v7", () => {
         });
       },
     };
-    await expect(loadTree(missing, root)).rejects.toThrow(
-      `Bucket not found in blockstore: ${root}.`,
-    );
+    await expect(
+      loadTree(missing, root, { hashers: testHasherList }),
+    ).rejects.toThrow(`Bucket not found in blockstore: ${root}.`);
   });
 
   it("rejects a get that yields nothing", async () => {
@@ -97,9 +98,9 @@ describe("interface-blockstore v7", () => {
     const empty: Pick<Blockstore, "get"> = {
       async *get() {},
     };
-    await expect(loadTree(empty, root)).rejects.toThrow(
-      `bucket bytes do not match digest ${root}.`,
-    );
+    await expect(
+      loadTree(empty, root, { hashers: testHasherList }),
+    ).rejects.toThrow(`bucket bytes do not match digest ${root}.`);
   });
 
   it("rejects with the signal's reason when aborted during a pending get", async () => {
@@ -116,7 +117,10 @@ describe("interface-blockstore v7", () => {
     };
     const controller = new AbortController();
     const reason = new Error("stop");
-    const loading = loadTree(pending, root, { signal: controller.signal });
+    const loading = loadTree(pending, root, {
+      signal: controller.signal,
+      hashers: testHasherList,
+    });
     controller.abort(reason);
     await expect(loading).rejects.toBe(reason);
   });

@@ -11,6 +11,7 @@ import { DefaultEntry } from "../src/impls.js";
 import { createEmptyTree, mutate } from "../src/index.js";
 import type { ProllyTree } from "../src/interface.js";
 import { Update } from "../src/mutate.js";
+import { testHashers } from "./helpers/hashers.js";
 import { referenceBuild } from "./helpers/reference.js";
 import { numberToBytes, valueOf } from "./helpers/utils.js";
 
@@ -74,7 +75,7 @@ describe("gap shapes around windows (exact root detection)", () => {
                 .map((i) => entryOf(i, i === editId ? 9 : 0));
 
               const bs = new MemoryBlockstore();
-              const tree = createEmptyTree({ average });
+              const tree = createEmptyTree({ ...testHashers, average });
               await apply(bs, tree, before);
               const got = await apply(bs, tree, updates);
               const afterRef = referenceBuild(average, after);

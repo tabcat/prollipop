@@ -1,5 +1,4 @@
 import { compareBuckets } from "../../src/compare.js";
-import { sha256 as sha256Hasher } from "../../src/hashers.js";
 import { DefaultProllyTree } from "../../src/impls.js";
 import { Bucket, Entry, ProllyTree } from "../../src/interface.js";
 import {
@@ -7,6 +6,7 @@ import {
   createProllyTreeEntries,
 } from "../helpers/build-tree.js";
 import { blockstore } from "../helpers/constants.js";
+import { sha256 as sha256Hasher } from "../helpers/hashers.js";
 
 // average is low so that there are more unique tree shapes with fewer entries
 const average = 3;

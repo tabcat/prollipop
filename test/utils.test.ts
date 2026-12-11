@@ -1,7 +1,6 @@
 import { MemoryBlockstore } from "blockstore-core";
 import { describe, expect, it, vi } from "vitest";
 import "../src/boundary.js";
-import { defaultHashers } from "../src/hashers.js";
 import { DefaultEntry } from "../src/impls.js";
 import {
   bucketToPrefix,
@@ -25,6 +24,7 @@ import {
   level,
   prefix,
 } from "./helpers/constants.js";
+import { testHashers } from "./helpers/hashers.js";
 import { oddTree, oddTreeState } from "./helpers/odd-tree.js";
 import { createEntry, createKey } from "./helpers/utils.js";
 
@@ -121,7 +121,7 @@ describe("utils", () => {
             isTail: true,
             isHead: true,
           },
-          defaultHashers,
+          testHashers,
         ),
       ).to.deep.equal(bucket);
     });
@@ -129,7 +129,7 @@ describe("utils", () => {
 
   describe("createEmptyBucket", () => {
     it("returns an empty bucket", () => {
-      expect(createEmptyBucket(average, defaultHashers)).to.deep.equal(
+      expect(createEmptyBucket(average, testHashers)).to.deep.equal(
         emptyBucket,
       );
     });
@@ -143,7 +143,7 @@ describe("utils", () => {
           blockstore,
           cid,
           { isTail: true, isHead: true },
-          defaultHashers,
+          testHashers,
         ),
       ).to.deep.equal(oddTree.root);
     });
@@ -154,7 +154,7 @@ describe("utils", () => {
           blockstore,
           oddTree.root.entries[2]!.val,
           { isTail: false, isHead: true },
-          defaultHashers,
+          testHashers,
         ),
       ).to.deep.equal(oddTreeState[1]![2]);
     });
@@ -166,7 +166,7 @@ describe("utils", () => {
           blockstore,
           bucket.getAddressed().cid,
           { isTail: true, isHead: true },
-          defaultHashers,
+          testHashers,
         ),
       ).rejects.toThrow("Bucket not found in blockstore");
     });

@@ -18,6 +18,7 @@ import {
   sync,
 } from "../src/index.js";
 import type { ProllyTree } from "../src/interface.js";
+import { testHasherList, testHashers } from "./helpers/hashers.js";
 import { numberToBytes, valueOf } from "./helpers/utils.js";
 
 const entryOf = (k: number, v: number) =>
@@ -51,7 +52,7 @@ class Deaf extends MemoryBlockstore {}
 
 async function build(ids: number[], average = 4) {
   const blockstore = new Watched();
-  const tree = createEmptyTree({ average });
+  const tree = createEmptyTree({ ...testHashers, average });
   for await (const d of mutate(blockstore, tree, [
     ids.map((i) => entryOf(i, 0)),
   ])) {
@@ -93,7 +94,9 @@ describe("abort signals", () => {
     await expect(
       drain(range(blockstore, tree, ["MIN_KEY", "MAX_KEY"], opts)),
     ).rejects.toThrow();
-    await expect(loadTree(blockstore, root, opts)).rejects.toThrow();
+    await expect(
+      loadTree(blockstore, root, { ...opts, hashers: testHasherList }),
+    ).rejects.toThrow();
     await expect(
       drain(merge(blockstore, tree, other, undefined, undefined, opts)),
     ).rejects.toThrow();
@@ -170,15 +173,22 @@ describe("abort signals", () => {
     checkAll("merge");
     const local = new Watched();
     await drain(
-      sync(local, createEmptyTree({ average: 4 }), other, blockstore, {
-        signal,
-      }),
+      sync(
+        local,
+        createEmptyTree({ ...testHashers, average: 4 }),
+        other,
+        blockstore,
+        {
+          signal,
+        },
+      ),
     );
     expect(local.signals.length).toBeGreaterThan(0);
     expect(local.signals.every((s) => s === signal)).toBe(true);
     checkAll("sync");
     await loadTree(blockstore, other.root.getAddressed().cid, {
       signal,
+      hashers: testHasherList,
     });
     checkAll("loadTree");
   });

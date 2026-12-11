@@ -13,6 +13,7 @@ import {
 } from "../src/cursor/index.js";
 import { DefaultEntry } from "../src/impls.js";
 import { createEmptyTree, mutate } from "../src/index.js";
+import { testHashers } from "./helpers/hashers.js";
 import { numberToBytes, valueOf } from "./helpers/utils.js";
 
 const entryOf = (k: number, v = 0) =>
@@ -34,7 +35,7 @@ class Flaky extends MemoryBlockstore {
 }
 
 async function build(bs: MemoryBlockstore, n: number, average = 4) {
-  const tree = createEmptyTree({ average });
+  const tree = createEmptyTree({ ...testHashers, average });
   for await (const d of mutate(bs, tree, [
     Array.from({ length: n }, (_, i) => entryOf(i * 2)),
   ]))

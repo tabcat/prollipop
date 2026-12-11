@@ -14,7 +14,6 @@ import {
   validateEntriesLength,
 } from "../src/codec.js";
 import { MAX_LEVEL } from "../src/constants.js";
-import { defaultHashers } from "../src/hashers.js";
 import { DefaultBucket } from "../src/impls.js";
 import { Entry } from "../src/interface.js";
 import {
@@ -33,6 +32,7 @@ import {
   level,
   noBytes,
 } from "./helpers/constants.js";
+import { testHashers } from "./helpers/hashers.js";
 import {
   createBoundaryEntry,
   createEncodedChild,
@@ -265,7 +265,7 @@ describe("codec", () => {
           isTail: false,
           isHead: false,
         },
-        defaultHashers,
+        testHashers,
       );
       const bytes = encode({
         v: 1,
@@ -289,7 +289,7 @@ describe("codec", () => {
           isTail: false,
           isHead: true,
         },
-        defaultHashers,
+        testHashers,
       );
       expect(encodedBucket).toEqual(encodedBucket);
     });
@@ -303,7 +303,7 @@ describe("codec", () => {
           isTail: true,
           isHead: true,
         },
-        defaultHashers,
+        testHashers,
       );
       expect(encodedBucket).toEqual(encodedBucket);
     });
@@ -317,7 +317,7 @@ describe("codec", () => {
           isTail: true,
           isHead: true,
         },
-        defaultHashers,
+        testHashers,
       );
       expect(encodedBucket).toEqual(encodedBucket);
     });
@@ -332,7 +332,7 @@ describe("codec", () => {
             isTail: true,
             isHead: true,
           },
-          defaultHashers,
+          testHashers,
         ),
       ).toThrow("invalid bucket");
     });
@@ -344,7 +344,7 @@ describe("codec", () => {
           level,
           [],
           { isTail: false, isHead: false },
-          defaultHashers,
+          testHashers,
         ),
       ).toThrow("non-root bucket must have at least one entry.");
     });
@@ -356,7 +356,7 @@ describe("codec", () => {
           1,
           [],
           { isTail: true, isHead: true },
-          defaultHashers,
+          testHashers,
         ),
       ).toThrow("root bucket on level > 0 must have at least two entries.");
     });
@@ -368,7 +368,7 @@ describe("codec", () => {
           level,
           entries,
           { isHead: true, isTail: true },
-          defaultHashers,
+          testHashers,
           {
             range: ["MIN_KEY", "MAX_KEY"],
           },
@@ -383,7 +383,7 @@ describe("codec", () => {
           level,
           [createEntry(0), createEntry(1)],
           { isHead: true, isTail: true },
-          defaultHashers,
+          testHashers,
           {
             range: [createKey(1), createKey(1)],
           },
@@ -398,7 +398,7 @@ describe("codec", () => {
           level,
           entries,
           { isHead: true, isTail: true },
-          defaultHashers,
+          testHashers,
           {
             prefix: {
               average: 55,
@@ -421,9 +421,9 @@ describe("codec", () => {
         level,
         [first, boundary],
         context,
-        defaultHashers,
+        testHashers,
       );
-      const decodedBucket = decodeBucket(addressed, context, defaultHashers, {
+      const decodedBucket = decodeBucket(addressed, context, testHashers, {
         prefix: {
           average: 2,
           level,
@@ -455,7 +455,7 @@ describe("codec", () => {
         decodeBucket(
           { bytes, cid: sha256Cid(sha256(bytes)) },
           context,
-          defaultHashers,
+          testHashers,
         ),
       ).not.toThrow();
     });
@@ -473,7 +473,7 @@ describe("codec", () => {
         decodeBucket(
           { bytes, cid: sha256Cid(sha256(bytes)) },
           context,
-          defaultHashers,
+          testHashers,
         ),
       ).toThrow("invalid bucket");
     });
@@ -484,7 +484,7 @@ describe("codec", () => {
         decodeBucket(
           { bytes: addressed.bytes, cid: sha256Cid(sha256(noBytes)) },
           context,
-          defaultHashers,
+          testHashers,
         ),
       ).toThrow("bucket bytes do not match digest");
     });
@@ -519,7 +519,7 @@ describe("codec", () => {
         decodeBucket(
           { bytes, cid: sha256Cid(sha256(bytes)) },
           context,
-          defaultHashers,
+          testHashers,
         ),
       ).toThrow("is not canonically encoded.");
     });
@@ -636,7 +636,7 @@ describe("codec", () => {
             decodeBucket(
               { bytes, cid: sha256Cid(sha256(bytes)) },
               context,
-              defaultHashers,
+              testHashers,
             ),
           ).toThrow();
         });
@@ -650,7 +650,7 @@ describe("codec", () => {
         decodeBucket(
           { bytes, cid: sha256Cid(sha256(bytes)) },
           context,
-          defaultHashers,
+          testHashers,
         ),
       ).toThrow(sha256Cid(sha256(bytes)).toString());
     });
@@ -659,7 +659,7 @@ describe("codec", () => {
       const cid = addressed.cid.toString();
       let error: unknown;
       try {
-        decodeBucket(addressed, context, defaultHashers, {
+        decodeBucket(addressed, context, testHashers, {
           prefix: { average: 55, level },
         });
       } catch (e) {
@@ -688,28 +688,22 @@ describe("codec", () => {
         decodeBucket(
           { bytes, cid: sha256Cid(sha256(bytes)) },
           context,
-          defaultHashers,
+          testHashers,
         ),
       ).toThrow("is not canonically encoded.");
     });
 
     it("returns decoded bucket for a head bucket", () => {
       const context = { isTail: false, isHead: true };
-      const addressed = encodeBucket(
-        32,
-        level,
-        entries,
-        context,
-        defaultHashers,
-      );
-      const decodedBucket = decodeBucket(addressed, context, defaultHashers);
+      const addressed = encodeBucket(32, level, entries, context, testHashers);
+      const decodedBucket = decodeBucket(addressed, context, testHashers);
       expect(decodedBucket).toEqual(bucket);
     });
 
     it("returns decoded empty root bucket", () => {
       const context = { isTail: true, isHead: true };
-      const addressed = encodeBucket(32, level, [], context, defaultHashers);
-      const decodedBucket = decodeBucket(addressed, context, defaultHashers);
+      const addressed = encodeBucket(32, level, [], context, testHashers);
+      const decodedBucket = decodeBucket(addressed, context, testHashers);
       expect(decodedBucket).toEqual(emptyBucket);
     });
 
@@ -725,17 +719,17 @@ describe("codec", () => {
 
       const context = { isTail: true, isHead: true };
 
-      expect(() =>
-        decodeBucket({ bytes, cid }, context, defaultHashers),
-      ).toThrow("invalid bucket");
+      expect(() => decodeBucket({ bytes, cid }, context, testHashers)).toThrow(
+        "invalid bucket",
+      );
     });
 
     it("throws when non-root bucket has less than one entry", () => {
       const context = { isTail: false, isHead: true };
 
-      expect(() =>
-        decodeBucket(emptyAddressed, context, defaultHashers),
-      ).toThrow("non-root bucket must have at least one entry.");
+      expect(() => decodeBucket(emptyAddressed, context, testHashers)).toThrow(
+        "non-root bucket must have at least one entry.",
+      );
     });
 
     it("throws when root bucket level > 0 has less than two entries", () => {
@@ -744,14 +738,14 @@ describe("codec", () => {
 
       const context = { isTail: true, isHead: true };
 
-      expect(() =>
-        decodeBucket({ bytes, cid }, context, defaultHashers),
-      ).toThrow("root bucket on level > 0 must have at least two entries.");
+      expect(() => decodeBucket({ bytes, cid }, context, testHashers)).toThrow(
+        "root bucket on level > 0 must have at least two entries.",
+      );
     });
 
     it("throws when max key range not equal to last entry", () => {
       expect(() =>
-        decodeBucket(addressed, context, defaultHashers, {
+        decodeBucket(addressed, context, testHashers, {
           range: ["MIN_KEY", "MIN_KEY"],
         }),
       ).toThrow("Last entry must equal max key range.");
@@ -759,7 +753,7 @@ describe("codec", () => {
 
     it("throws when min key range greater than some entries", () => {
       expect(() =>
-        decodeBucket(addressed, context, defaultHashers, {
+        decodeBucket(addressed, context, testHashers, {
           range: [key, key],
         }),
       ).toThrow("Entry must be greater than min key range.");
@@ -767,7 +761,7 @@ describe("codec", () => {
 
     it("throws when prefix mismatch", () => {
       expect(() =>
-        decodeBucket(addressed, context, defaultHashers, {
+        decodeBucket(addressed, context, testHashers, {
           prefix: {
             average: 1,
             level,

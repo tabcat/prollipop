@@ -4,9 +4,9 @@ import { create as createMultihashDigest } from "multiformats/hashes/digest";
 import { concat } from "uint8arrays";
 import { createIsBoundary } from "../../src/boundary.js";
 import { EncodedEntry } from "../../src/codec.js";
-import { sha256 as sha256Hasher } from "../../src/hashers.js";
 import { DefaultEntry } from "../../src/impls.js";
 import { Entry } from "../../src/interface.js";
+import { sha256 as sha256Hasher } from "./hashers.js";
 
 export const numberToBytes = (n: number): Uint8Array => {
   const buf = new ArrayBuffer(4);

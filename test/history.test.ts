@@ -12,7 +12,6 @@ import { describe, expect, it } from "vitest";
 import { createIsBoundary } from "../src/boundary.js";
 import { compareBytes } from "../src/compare.js";
 import { diff } from "../src/diff.js";
-import { defaultHashers, sha256 as sha256Hasher } from "../src/hashers.js";
 import { DefaultEntry, DefaultProllyTree } from "../src/impls.js";
 import {
   cloneTree,
@@ -25,6 +24,11 @@ import {
 import type { Bucket, Entry, ProllyTree } from "../src/interface.js";
 import { Update } from "../src/mutate.js";
 import { createBucket, loadBucket } from "../src/utils.js";
+import {
+  sha256 as sha256Hasher,
+  testHasherList,
+  testHashers,
+} from "./helpers/hashers.js";
 import { referenceBuild, referenceEntryDiff } from "./helpers/reference.js";
 import {
   getBytes,
@@ -123,7 +127,7 @@ async function runHistory(
 ) {
   const rnd = mulberry32(seed);
   const blockstore = new MemoryBlockstore();
-  const tree = createEmptyTree({ average });
+  const tree = createEmptyTree({ ...testHashers, average });
   {
     const { cid, bytes } = tree.root.getAddressed();
     await blockstore.put(cid, bytes);
@@ -229,7 +233,7 @@ describe("random histories match the reference build", () => {
 describe("edge cases", () => {
   const build = async (average: number, ids: number[]) => {
     const blockstore = new MemoryBlockstore();
-    const tree = createEmptyTree({ average });
+    const tree = createEmptyTree({ ...testHashers, average });
     await apply(blockstore, tree, [ids.map((i) => entryOf(i, 0))]);
     return { blockstore, tree };
   };
@@ -352,7 +356,9 @@ describe("edge cases", () => {
       ],
     });
     await store(rootBytes);
-    const tree = await loadTree(blockstore, sha256Cid(sha256(rootBytes)));
+    const tree = await loadTree(blockstore, sha256Cid(sha256(rootBytes)), {
+      hashers: testHasherList,
+    });
 
     await expect(apply(blockstore, tree, [[b]])).rejects.toThrow(TypeError);
   });
@@ -433,7 +439,7 @@ describe("edge cases", () => {
 
   it("rejects a bad update into an empty tree before yielding anything", async () => {
     const blockstore = new MemoryBlockstore();
-    const tree = createEmptyTree({ average: 4 });
+    const tree = createEmptyTree({ ...testHashers, average: 4 });
     const empty = tree.root;
     const bad = { key: numberToBytes(5000), val: "oops" } as unknown as Update;
     let yielded = 0;
@@ -499,7 +505,7 @@ describe("edge cases", () => {
       802, 825, 854,
     ];
     const blockstore = new MemoryBlockstore();
-    const tree = createEmptyTree({ average: 3 });
+    const tree = createEmptyTree({ ...testHashers, average: 3 });
     await apply(blockstore, tree, [old.map((i) => entryOf(i, 0))]);
     const before = referenceBuild(
       3,
@@ -529,7 +535,7 @@ describe("edge cases", () => {
     const time = async (n: number): Promise<number> => {
       let best = Infinity;
       for (let run = 0; run < 3; run++) {
-        const tree = createEmptyTree({ average: 32 });
+        const tree = createEmptyTree({ ...testHashers, average: 32 });
         const batches = Array.from({ length: n }, (_, i) => [numberToBytes(i)]);
         const start = performance.now();
         await apply(new MemoryBlockstore(), tree, batches);
@@ -565,8 +571,8 @@ describe("diff with separate and untrusted blockstores", () => {
   it("reads each tree from its own blockstore", async () => {
     const left = new MemoryBlockstore();
     const right = new MemoryBlockstore();
-    const l = createEmptyTree({ average: 4 });
-    const r = createEmptyTree({ average: 4 });
+    const l = createEmptyTree({ ...testHashers, average: 4 });
+    const r = createEmptyTree({ ...testHashers, average: 4 });
     const le = Array.from({ length: 300 }, (_, i) => entryOf(i, 0));
     const re = Array.from({ length: 300 }, (_, i) => entryOf(i + 50, i % 2));
     await apply(left, l, [le]);
@@ -615,8 +621,10 @@ describe("diff with separate and untrusted blockstores", () => {
       ],
     });
     await store(rootBytes);
-    const bad = await loadTree(blockstore, sha256Cid(sha256(rootBytes)));
-    const empty = createEmptyTree({ average });
+    const bad = await loadTree(blockstore, sha256Cid(sha256(rootBytes)), {
+      hashers: testHasherList,
+    });
+    const empty = createEmptyTree({ ...testHashers, average });
 
     const drain = async () => {
       for await (const _ of diff(blockstore, empty, bad)) {
@@ -630,7 +638,7 @@ describe("diff with separate and untrusted blockstores", () => {
   it("rejects a right tree whose shared buckets are in the wrong places", async () => {
     // the right root swaps two child digests; both children also exist on the left
     const blockstore = new MemoryBlockstore();
-    const left = createEmptyTree({ average: 4 });
+    const left = createEmptyTree({ ...testHashers, average: 4 });
     await apply(blockstore, left, [
       Array.from({ length: 200 }, (_, i) => entryOf(i, 0)),
     ]);
@@ -647,7 +655,7 @@ describe("diff with separate and untrusted blockstores", () => {
         isTail: true,
         isHead: true,
       },
-      defaultHashers,
+      testHashers,
     );
     await blockstore.put(
       badRoot.getAddressed().cid,
@@ -691,7 +699,7 @@ describe("sync with an untrusted source", () => {
     let tried = 0;
     for (let seed = 0; seed < 200; seed++) {
       const local = new MemoryBlockstore();
-      const left = createEmptyTree({ average: AVG });
+      const left = createEmptyTree({ ...testHashers, average: AVG });
       await apply(local, left, [
         Array.from(
           { length: 12 },
@@ -704,13 +712,13 @@ describe("sync with an untrusted source", () => {
         local,
         lEntry.val,
         { isTail: false, isHead: true },
-        defaultHashers,
+        testHashers,
       );
       const C = await loadBucket(
         local,
         L.entries[0]!.val,
         { isTail: false, isHead: L.entries.length === 1 },
-        defaultHashers,
+        testHashers,
       );
       const c0 = C.entries[0]!.key;
       if (!(b0({ key: c0 }) && b1({ key: c0 }))) continue;
@@ -741,7 +749,7 @@ describe("sync with an untrusted source", () => {
           0,
           [new DefaultEntry(a, val), new DefaultEntry(x, val)],
           { isTail: true, isHead: false },
-          defaultHashers,
+          testHashers,
         ),
       );
       const D = await put(
@@ -751,7 +759,7 @@ describe("sync with an untrusted source", () => {
           0,
           [new DefaultEntry(b, val), new DefaultEntry(c0, val)],
           { isTail: false, isHead: false },
-          defaultHashers,
+          testHashers,
         ),
       );
       const E = await put(
@@ -764,7 +772,7 @@ describe("sync with an untrusted source", () => {
             new DefaultEntry(c0, D.getAddressed().cid),
           ],
           { isTail: true, isHead: false },
-          defaultHashers,
+          testHashers,
         ),
       );
       const root = await put(
@@ -777,7 +785,7 @@ describe("sync with an untrusted source", () => {
             new DefaultEntry(lEntry.key, L.getAddressed().cid),
           ],
           { isTail: true, isHead: true },
-          defaultHashers,
+          testHashers,
         ),
       );
 
@@ -813,7 +821,7 @@ describe("diff matches the reference", () => {
       if (rnd() < 0.5) model.set(k, Math.floor(rnd() * 2));
     }
     const entries = sortedModel(model);
-    const tree = createEmptyTree({ average });
+    const tree = createEmptyTree({ ...testHashers, average });
     await apply(blockstore, tree, [entries]);
     return { tree, entries };
   };
@@ -849,7 +857,7 @@ describe("diff matches the reference", () => {
             rnd() < 0.5 ? model.delete(k) : model.set(k, 7);
           }
           right.entries = sortedModel(model);
-          right.tree = createEmptyTree({ average });
+          right.tree = createEmptyTree({ ...testHashers, average });
           await apply(blockstore, right.tree, [right.entries]);
         }
 
@@ -920,7 +928,7 @@ async function runGen(
 ) {
   const rnd = mulberry32(seed);
   const blockstore = new MemoryBlockstore();
-  const tree = createEmptyTree({ average });
+  const tree = createEmptyTree({ ...testHashers, average });
   {
     const { cid, bytes } = tree.root.getAddressed();
     await blockstore.put(cid, bytes);
@@ -1067,7 +1075,7 @@ describe("windows around an untouched bucket", () => {
         const del = A!.entries.map((x) => id(x.key));
         const edit = id(C!.entries[0]!.key);
         const blockstore = new MemoryBlockstore();
-        const tree = createEmptyTree({ average });
+        const tree = createEmptyTree({ ...testHashers, average });
         await apply(blockstore, tree, [ids.map((i) => entryOf(i, 0))]);
         const applied = await apply(blockstore, tree, [
           [...del.map((k) => numberToBytes(k)), entryOf(edit, 9)],

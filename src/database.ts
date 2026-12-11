@@ -11,7 +11,7 @@ import { create as createMultihashDigest } from "multiformats/hashes/digest";
 import { identity } from "multiformats/hashes/identity";
 import { concat } from "uint8arrays";
 import { loadTree, mutate, search } from "./index.js";
-import { Entry } from "./interface.js";
+import { Entry, Hasher } from "./interface.js";
 import { storeOptions } from "./utils.js";
 
 /**
@@ -26,24 +26,33 @@ export const MAX_INLINE_VALUE = 128;
  * raw codec; longer values are written as their own raw blocks.
  *
  * ```
+ * import { sha256 } from "@noble/hashes/sha2.js";
  * import { Prollipop } from "prollipop/database";
  * import { createEmptyTree } from "prollipop";
  * import { MemoryBlockstore } from "blockstore-core";
  *
+ * const hasher = { code: 0x12, digest: (bytes) => sha256(bytes) };
  * const blockstore = new MemoryBlockstore();
- * const { cid, bytes } = createEmptyTree().root.getAddressed();
+ * const tree = createEmptyTree({ addressHasher: hasher, boundaryHasher: hasher });
+ * const { cid, bytes } = tree.root.getAddressed();
  * await blockstore.put(cid, bytes);
  *
- * const db = new Prollipop(blockstore, cid);
+ * const db = new Prollipop(blockstore, cid, [hasher]);
  * await db.put("key", "value");
  * console.log("new root", db.root);
  * console.log("key", await db.get("key"));
  * ```
  */
 export class Prollipop {
+  /**
+   * @param blockstore
+   * @param root - the CID of the tree's root bucket
+   * @param hashers - the hashers the tree uses, as for {@link loadTree}
+   */
   constructor(
     public readonly blockstore: Blockstore,
     public root: CID,
+    public readonly hashers: Hasher[],
   ) {}
 
   async put(key: string, value: string): Promise<void> {
@@ -51,7 +60,9 @@ export class Prollipop {
       throw new Error("Value must be a string");
     }
 
-    const tree = await loadTree(this.blockstore, this.root);
+    const tree = await loadTree(this.blockstore, this.root, {
+      hashers: this.hashers,
+    });
     const bytes = new TextEncoder().encode(value);
     let val: CID;
     if (bytes.length <= MAX_INLINE_VALUE) {
@@ -85,7 +96,9 @@ export class Prollipop {
   }
 
   async get(key: string): Promise<string | undefined> {
-    const tree = await loadTree(this.blockstore, this.root);
+    const tree = await loadTree(this.blockstore, this.root, {
+      hashers: this.hashers,
+    });
 
     for await (const [entry] of search(this.blockstore, tree, [
       [new TextEncoder().encode(key)],

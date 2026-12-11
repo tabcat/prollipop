@@ -10,13 +10,14 @@ import { createCursor, skipToKey } from "../src/cursor/index.js";
 import { DefaultEntry } from "../src/impls.js";
 import { createEmptyTree, mutate, range } from "../src/index.js";
 import type { ProllyTree } from "../src/interface.js";
+import { testHashers } from "./helpers/hashers.js";
 import { numberToBytes, valueOf } from "./helpers/utils.js";
 
 const entryOf = (k: number) => new DefaultEntry(numberToBytes(k), valueOf(k));
 
 async function build(ids: number[]): Promise<[MemoryBlockstore, ProllyTree]> {
   const bs = new MemoryBlockstore();
-  const tree = createEmptyTree({ average: 32 });
+  const tree = createEmptyTree({ ...testHashers, average: 32 });
   for await (const d of mutate(bs, tree, [ids.map(entryOf)])) {
     for (const [, a] of d.buckets) {
       if (a) await bs.put(a.getAddressed().cid, a.getAddressed().bytes);

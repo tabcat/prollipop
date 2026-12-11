@@ -1,3 +1,6 @@
+import type { Blockstore } from "interface-blockstore";
+import type { CID } from "multiformats/cid";
+import { concat } from "uint8arrays";
 import { createIsBoundary } from "../../src/boundary.js";
 import { EncodedEntry } from "../../src/codec.js";
 import { DefaultEntry } from "../../src/impls.js";
@@ -93,4 +96,17 @@ const verifyStructure = (structure: number[]) => {
  */
 export const treeMaker = (structure: number[]) => {
   verifyStructure(structure);
+};
+
+/**
+ * Reads a block's bytes from an interface-blockstore v7 blockstore, whose get
+ * yields them as a stream of chunks.
+ */
+export const getBytes = async (
+  blockstore: Pick<Blockstore, "get">,
+  cid: CID,
+): Promise<Uint8Array> => {
+  const chunks: Uint8Array[] = [];
+  for await (const chunk of blockstore.get(cid)) chunks.push(chunk);
+  return concat(chunks);
 };

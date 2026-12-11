@@ -24,7 +24,7 @@ import type { Bucket, Entry, ProllyTree } from "../src/interface.js";
 import { Update } from "../src/mutate.js";
 import { bucketDigestToCid, createBucket, loadBucket } from "../src/utils.js";
 import { referenceBuild, referenceEntryDiff } from "./helpers/reference.js";
-import { numberToBytes } from "./helpers/utils.js";
+import { getBytes, numberToBytes } from "./helpers/utils.js";
 
 const hex = (u: Uint8Array) => Buffer.from(u).toString("hex");
 
@@ -58,7 +58,7 @@ async function reachable(
 
   const visit = async (digest: Uint8Array, level: number) => {
     if (level === 0) return;
-    const bytes = await blockstore.get(bucketDigestToCid(digest));
+    const bytes = await getBytes(blockstore, bucketDigestToCid(digest));
     const { entries } = decode(bytes) as {
       entries: [Uint8Array, Uint8Array][];
     };

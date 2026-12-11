@@ -1,0 +1,105 @@
+/**
+ * Reading buckets from interface-blockstore v7 blockstores, whose get yields
+ * a block's bytes as a (sync or async) stream of chunks and throws lazily.
+ */
+
+import { MemoryBlockstore } from "blockstore-core/memory";
+import type { Blockstore } from "interface-blockstore";
+import { CID } from "multiformats/cid";
+import { describe, expect, it } from "vitest";
+import { DefaultEntry } from "../src/impls.js";
+import { createEmptyTree, loadTree, mutate, range } from "../src/index.js";
+import { Entry, ProllyTree } from "../src/interface.js";
+import { bucketDigestToCid } from "../src/utils.js";
+import { getBytes, numberToBytes } from "./helpers/utils.js";
+
+const entryOf = (k: number): Entry =>
+  new DefaultEntry(numberToBytes(k), numberToBytes(k));
+
+const buildTree = async (
+  blockstore: MemoryBlockstore,
+  ids: number[],
+): Promise<{ tree: ProllyTree; root: CID }> => {
+  const tree = createEmptyTree({ average: 4 });
+  for await (const { buckets } of mutate(blockstore, tree, [
+    ids.map(entryOf),
+  ])) {
+    for (const [, added] of buckets) {
+      if (added != null) {
+        const { digest, bytes } = added.getAddressed();
+        await blockstore.put(bucketDigestToCid(digest), bytes);
+      }
+    }
+  }
+  return { tree, root: bucketDigestToCid(tree.root.getAddressed().digest) };
+};
+
+const readAll = async (
+  blockstore: Pick<Blockstore, "get">,
+  tree: ProllyTree,
+): Promise<Entry[]> => {
+  const entries: Entry[] = [];
+  for await (const batch of range(blockstore as Blockstore, tree, [
+    "MIN_KEY",
+    "MAX_KEY",
+  ])) {
+    entries.push(...batch);
+  }
+  return entries;
+};
+
+describe("interface-blockstore v7", () => {
+  it("loads a bucket whose bytes arrive in several chunks", async () => {
+    const store = new MemoryBlockstore();
+    const ids = Array.from({ length: 200 }, (_, i) => i);
+    const { root } = await buildTree(store, ids);
+
+    const chunked: Pick<Blockstore, "get"> = {
+      async *get(cid, options) {
+        const bytes = await getBytes(store, cid);
+        options?.signal?.throwIfAborted();
+        const third = Math.ceil(bytes.length / 3);
+        yield bytes.subarray(0, third);
+        yield bytes.subarray(third, 2 * third);
+        yield bytes.subarray(2 * third);
+      },
+    };
+
+    const tree = await loadTree(chunked, root);
+    const entries = await readAll(chunked, tree);
+    expect(entries.map((e) => e.key)).toEqual(ids.map(numberToBytes));
+  });
+
+  it("names a missing bucket", async () => {
+    const { root } = await buildTree(new MemoryBlockstore(), [1, 2, 3]);
+    await expect(loadTree(new MemoryBlockstore(), root)).rejects.toThrow(
+      `Bucket not found in blockstore: ${root}.`,
+    );
+  });
+
+  it("rejects a get that yields nothing", async () => {
+    const { root } = await buildTree(new MemoryBlockstore(), [1, 2, 3]);
+    const empty: Pick<Blockstore, "get"> = {
+      async *get() {},
+    };
+    await expect(loadTree(empty, root)).rejects.toThrow(root.toString());
+  });
+
+  it("rejects with the signal's reason when aborted during a pending get", async () => {
+    const { root } = await buildTree(new MemoryBlockstore(), [1, 2, 3]);
+    const pending: Pick<Blockstore, "get"> = {
+      async *get(_cid, options) {
+        await new Promise((_, reject) =>
+          options?.signal?.addEventListener("abort", () =>
+            reject(options.signal!.reason),
+          ),
+        );
+      },
+    };
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    const loading = loadTree(pending, root, { signal: controller.signal });
+    controller.abort(reason);
+    await expect(loading).rejects.toBe(reason);
+  });
+});

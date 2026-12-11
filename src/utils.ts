@@ -2,6 +2,7 @@ import { code as cborCode } from "@ipld/dag-cbor";
 import { CID } from "multiformats/cid";
 import { create as createMultihashDigest } from "multiformats/hashes/digest";
 import * as sha2 from "multiformats/hashes/sha2";
+import { concat } from "uint8arrays";
 import { decodeBucket, encodeBucket, Expected } from "./codec.js";
 import { compareKeys } from "./compare.js";
 import { DefaultBucket, DefaultEntry } from "./impls.js";
@@ -102,6 +103,22 @@ export const storeOptions = (
   options?.signal != null ? { signal: options.signal } : {};
 
 /**
+ * Reads a block's bytes. Blockstores yield them as a stream of chunks; the
+ * only chunk is returned as is, so the common case makes no copy.
+ */
+async function readBlock(
+  blockstore: Blockfetcher,
+  cid: CID,
+  options?: AbortOptions,
+): Promise<Uint8Array> {
+  const chunks: Uint8Array[] = [];
+  for await (const chunk of blockstore.get(cid, storeOptions(options))) {
+    chunks.push(chunk);
+  }
+  return chunks.length === 1 ? chunks[0]! : concat(chunks);
+}
+
+/**
  * Fetches a bucket from the provided blockstore and checks it against its
  * digest, context and, when given, its expected prefix and key range.
  *
@@ -124,15 +141,15 @@ export async function loadBucket(
   let bytes: Uint8Array;
   try {
     // decodeBucket checks that the bytes match the digest
-    bytes = await blockstore.get(
-      bucketDigestToCid(digest),
-      storeOptions(options),
-    );
+    bytes = await readBlock(blockstore, bucketDigestToCid(digest), options);
   } catch (e) {
     if (options?.signal?.aborted === true) {
       throw options.signal.reason;
     }
-    if (e instanceof Error && e.message === "Not Found") {
+    if (
+      e instanceof Error &&
+      (e.name === "NotFoundError" || e.message === "Not Found")
+    ) {
       throw new Error(
         `Bucket not found in blockstore: ${bucketDigestToCid(digest)}.`,
         { cause: e },

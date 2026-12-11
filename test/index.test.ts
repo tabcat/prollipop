@@ -21,7 +21,7 @@ import {
   tree,
 } from "./helpers/constants.js";
 import { oddTree, oddTreeEntries, oddTreeState } from "./helpers/odd-tree.js";
-import { createKey } from "./helpers/utils.js";
+import { createKey, getBytes } from "./helpers/utils.js";
 
 vi.mock("../src/boundary.js");
 
@@ -193,7 +193,7 @@ describe("index", () => {
         expect(cids).to.deep.equal([cid]);
       }
 
-      expect(await localBlockstore.get(cid)).to.deep.equal(bytes);
+      expect(await getBytes(localBlockstore, cid)).to.deep.equal(bytes);
 
       expect(target).to.deep.equal(tree);
     });
@@ -214,7 +214,7 @@ describe("index", () => {
         // drain
       }
 
-      expect(await memory.get(cid)).to.deep.equal(bytes);
+      expect(await getBytes(memory, cid)).to.deep.equal(bytes);
     });
   });
 });

@@ -194,8 +194,8 @@ describe("abort signals", () => {
   it("stops between yields even when the blockstore ignores the signal", async () => {
     const source = await build(ids);
     const blockstore = new Deaf();
-    for await (const { cid, block } of source.blockstore.getAll())
-      await blockstore.put(cid, block);
+    for await (const { cid, bytes } of source.blockstore.getAll())
+      await blockstore.put(cid, bytes);
     const tree = source.tree;
     const other = cloneTree(tree);
     for await (const d of mutate(blockstore, other, [
@@ -241,8 +241,8 @@ describe("abort signals", () => {
   it("aborting while mutate reads its input rejects and keeps the root", async () => {
     const { tree, blockstore: source } = await build(ids);
     const blockstore = new Deaf();
-    for await (const { cid, block } of source.getAll())
-      await blockstore.put(cid, block);
+    for await (const { cid, bytes } of source.getAll())
+      await blockstore.put(cid, bytes);
     const root = hex(tree.root.getAddressed().digest);
     for (const abortAt of [0, 1, 5]) {
       const controller = new AbortController();
@@ -307,11 +307,11 @@ describe("abort signals", () => {
           );
       }
     }
-    for await (const { cid, block } of blockstore.getAll())
-      await remote.put(cid, block);
+    for await (const { cid, bytes } of blockstore.getAll())
+      await remote.put(cid, bytes);
     const local = new Watched();
-    for await (const { cid, block } of blockstore.getAll())
-      await local.put(cid, block);
+    for await (const { cid, bytes } of blockstore.getAll())
+      await local.put(cid, bytes);
     const target = cloneTree(tree);
     const before = hex(target.root.getAddressed().digest);
     const controller = new AbortController();

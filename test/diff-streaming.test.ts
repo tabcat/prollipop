@@ -28,12 +28,12 @@ const show = (ds: [Entry | null, Entry | null][]) =>
 class Tracking extends MemoryBlockstore {
   inFlight = 0;
   maxInFlight = 0;
-  override async get(...args: Parameters<MemoryBlockstore["get"]>) {
+  override async *get(...args: Parameters<MemoryBlockstore["get"]>) {
     this.inFlight++;
     this.maxInFlight = Math.max(this.maxInFlight, this.inFlight);
     try {
       await new Promise((r) => setTimeout(r, 0));
-      return await super.get(...args);
+      yield* super.get(...args);
     } finally {
       this.inFlight--;
     }

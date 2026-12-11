@@ -74,16 +74,16 @@
   "author": "tabcat",
   "license": "MIT",
   "dependencies": {
-    "@ipld/dag-cbor": "^9.2.5",
+    "@ipld/dag-cbor": "^11.0.0",
     "@noble/hashes": "^2.0.0",
     "@tabcat/sorted-sets": "^4.2.2",
-    "multiformats": "^13.4.0",
-    "uint8arrays": "^5.1.0"
+    "interface-blockstore": "^7.0.1",
+    "multiformats": "^14.0.8",
+    "uint8arrays": "^6.1.1"
   },
   "devDependencies": {
-    "blockstore-core": "^5.0.4",
+    "blockstore-core": "^7.0.1",
     "husky": "^9.1.7",
-    "interface-blockstore": "^5.3.2",
     "lint-staged": "^16.1.6",
     "prettier": "^3.6.2",
     "prettier-plugin-organize-imports": "^4.2.0",

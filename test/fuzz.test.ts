@@ -26,7 +26,7 @@ import type { Entry, KeyLike, ProllyTree } from "../src/interface.js";
 import { Update } from "../src/mutate.js";
 import { bucketDigestToCid } from "../src/utils.js";
 import { referenceBuild, referenceEntryDiff } from "./helpers/reference.js";
-import { numberToBytes } from "./helpers/utils.js";
+import { getBytes, numberToBytes } from "./helpers/utils.js";
 
 const ITERATIONS = Number(process.env["FUZZ_ITERATIONS"] ?? 0);
 const FIXED_SEED = process.env["FUZZ_SEED"];
@@ -81,7 +81,9 @@ async function reachable(bs: MemoryBlockstore, tree: ProllyTree) {
   const seen = new Set([hex(tree.root.getAddressed().digest)]);
   const visit = async (digest: Uint8Array, level: number) => {
     if (level === 0) return;
-    const { entries } = decode(await bs.get(bucketDigestToCid(digest))) as {
+    const { entries } = decode(
+      await getBytes(bs, bucketDigestToCid(digest)),
+    ) as {
       entries: [Uint8Array, Uint8Array][];
     };
     for (const [, child] of entries) {
@@ -341,7 +343,7 @@ async function oneRun(seed: number) {
     const local = new MemoryBlockstore();
     for (const d of await reachable(bs, tree)) {
       const cid = bucketDigestToCid(Uint8Array.from(Buffer.from(d, "hex")));
-      await local.put(cid, await bs.get(cid));
+      await local.put(cid, await getBytes(bs, cid));
     }
     const target = cloneTree(tree);
     for await (const _ of sync(local, target, other, bs, { concurrency })) {

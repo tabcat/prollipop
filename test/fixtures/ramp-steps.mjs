@@ -4,6 +4,8 @@ const steps = {
   time: [{ n: 1 }, { n: 2 }, { sleep: 5000 }, { n: 4 }],
   heap: [{ n: 1 }, { alloc: true }, { n: 3 }],
   rss: [{ n: 1 }, { rss: 9000 }, { n: 3 }],
+  // a step whose setup peaked high but whose operation stayed low
+  "op-rss": [{ n: 1 }, { rss: 9000, opRss: 100 }, { n: 3 }],
   slow: [{ n: 1 }, { ms: 70_000 }, { n: 3 }],
   fail: [{ n: 1 }, { fail: true }, { n: 3 }],
   tmp: [{ record: process.env.RAMP_TEST_RECORD, sleep: 5000 }],
@@ -15,6 +17,9 @@ if (arg === "--list") {
 }
 const step = JSON.parse(arg);
 if (step.record) {
+  if (process.env.PROLLIPOP_BENCH_TMP == null) {
+    throw new Error("PROLLIPOP_BENCH_TMP is not set");
+  }
   const { mkdirSync, writeFileSync } = await import("node:fs");
   const root = process.env.PROLLIPOP_BENCH_TMP;
   mkdirSync(`${root}/store`, { recursive: true });
@@ -31,7 +36,7 @@ console.log(
   "RESULT " +
     JSON.stringify({
       ms: step.ms ?? step.n ?? 0,
-      heapMB: 1,
       rssMB: step.rss ?? 50,
+      ...(step.opRss != null ? { opRssMB: step.opRss } : {}),
     }),
 );

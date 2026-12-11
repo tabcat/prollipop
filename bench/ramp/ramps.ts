@@ -33,7 +33,7 @@ import {
   type EntryOptions,
 } from "../helpers/workload.js";
 import { openFixture, saveFixture } from "./fixtures.js";
-import { heapNow } from "./measure.js";
+import { heapNow, operation } from "./measure.js";
 import type { Ramp, Step } from "./types.js";
 
 const MB = 2 ** 20;
@@ -113,7 +113,7 @@ const buildStep = async (
 ) => {
   const tmp = await tempLevel();
   const store = new MeteredBlockstore(tmp.store);
-  const [ms, tree] = await timed(() =>
+  const { value: tree, ...op } = await operation(() =>
     buildTree(store, n, { ...options, batch: 100_000 }),
   );
   const written = {
@@ -121,7 +121,6 @@ const buildStep = async (
     writtenMB: store.putBytes / MB,
     meanBlockBytes: Math.round(store.putBytes / store.puts),
     levels: tree.root.level + 1,
-    heapMB: heapNow(),
   };
   const probed = await probe(store, tree, n, options);
   const extras = extra == null ? {} : await extra(store, tree);
@@ -130,7 +129,7 @@ const buildStep = async (
   return {
     tmp,
     tree,
-    result: { ms, ...written, diskMB, ...probed, ...extras },
+    result: { ...op, ...written, diskMB, ...probed, ...extras },
   };
 };
 
@@ -219,14 +218,15 @@ const batchRamp = (pattern: EditPattern): Ramp => ({
       new OverlayBlockstore(fixture.store, top.store),
     );
     const tree = cloneTree(fixture.tree);
-    const [ms] = await timed(() => applyAll(store, tree, updates));
+    const { value: _, ...op } = await operation(() =>
+      applyAll(store, tree, updates),
+    );
     const result = {
-      ms,
+      ...op,
       setupMs,
-      perUpdateUs: (ms * 1000) / count,
+      perUpdateUs: (op.ms * 1000) / count,
       gets: store.gets,
       puts: store.puts,
-      heapMB: heapNow(),
     };
     await top.close();
     await fixture.close();
@@ -256,19 +256,14 @@ const diffDistance: Ramp = {
     const store = new MeteredBlockstore(
       new OverlayBlockstore(fixture.store, top.store),
     );
-    let diffs = 0;
-    const [ms] = await timed(async () => {
+    const { value: diffs, ...op } = await operation(async () => {
+      let diffs = 0;
       for await (const d of diff(store, fixture.tree, other)) {
         diffs += d.entries.length;
       }
+      return diffs;
     });
-    const result = {
-      ms,
-      setupMs,
-      entryDiffs: diffs,
-      gets: store.gets,
-      heapMB: heapNow(),
-    };
+    const result = { ...op, setupMs, entryDiffs: diffs, gets: store.gets };
     await top.close();
     await fixture.close();
     return result;
@@ -333,19 +328,18 @@ const networkRamp = (from: "scratch" | "behind"): Ramp => ({
       ...(maxInFlight != null ? { maxInFlight } : {}),
     });
     const target = new MeteredBlockstore(prepared.targetStore);
-    const [ms] = await timed(() =>
+    const { value: _, ...op } = await operation(() =>
       drain(
         sync(target, prepared.target, prepared.source, peer, { concurrency }),
       ),
     );
     const result = {
-      ms,
+      ...op,
       setupMs,
       peerGets: peer.gets,
       peerMB: peer.getBytes / MB,
       peakInFlight: peer.peakInFlight,
       written: target.puts,
-      heapMB: heapNow(),
     };
     await prepared.sourceTop.close();
     await prepared.targetTop.close();
@@ -372,18 +366,13 @@ const database: Ramp = {
       const j = Math.floor(random() * (i + 1));
       [order[i], order[j]] = [order[j]!, order[i]!];
     }
-    const [ms] = await timed(async () => {
+    const { value: _, ...op } = await operation(async () => {
       for (const i of order) await db.put(name(i), value);
     });
     const [get100Ms] = await timed(async () => {
       for (let i = 0; i < 100; i++) await db.get(name(order[i]!));
     });
-    const result = {
-      ms,
-      perPutUs: (ms * 1000) / puts,
-      get100Ms,
-      heapMB: heapNow(),
-    };
+    const result = { ...op, perPutUs: (op.ms * 1000) / puts, get100Ms };
     await tmp.close();
     return result;
   },

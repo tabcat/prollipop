@@ -26,7 +26,8 @@ export interface RunRampOptions {
    */
   maxOldSpaceMB?: number;
   /**
-   * Stop after a step whose peak RSS is over this.
+   * Stop after a step whose peak RSS during its operation (or, if it reports
+   * none, in the whole step) is over this.
    */
   maxRssMB?: number;
   /**
@@ -195,12 +196,11 @@ export async function runRamp(
       break;
     }
     const result = JSON.parse(resultLine.slice("RESULT ".length)) as StepResult;
+    // the operation's own peak when the step reports it, so setup that
+    // peaked higher does not count against the operation
+    const rssMB = result.opRssMB ?? result.rssMB;
     const over =
-      result.ms > timeoutMs
-        ? "time"
-        : result.rssMB > maxRssMB
-          ? "memory"
-          : undefined;
+      result.ms > timeoutMs ? "time" : rssMB > maxRssMB ? "memory" : undefined;
     await record(
       over == null ? { ramp, step, result } : { ramp, step, result, over },
     );

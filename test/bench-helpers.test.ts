@@ -12,6 +12,7 @@ import { rm } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { tempLevel } from "../bench/helpers/level.js";
 import { MeteredBlockstore } from "../bench/helpers/metered-blockstore.js";
+import { pooled } from "../bench/helpers/overlay.js";
 import { buildTree, edits, keyOf, valueOf } from "../bench/helpers/workload.js";
 import { compareBytes } from "../src/compare.js";
 import { Entry } from "../src/interface.js";
@@ -145,5 +146,32 @@ describe("tempLevel", () => {
     ).trim();
     expect(path).toContain("prollipop-bench-");
     expect(existsSync(path)).toBe(false);
+  });
+});
+
+describe("pooled", () => {
+  it("warmup makes one item more than its iterations", async () => {
+    let made = 0;
+    const pool = pooled(() => ++made, { iterations: 3, warmupIterations: 1 });
+    await pool.benchOptions.setup(undefined, "warmup");
+    expect([pool.take(), pool.take()]).toHaveLength(2);
+    expect(() => pool.take()).toThrow("bench pool is empty");
+  });
+
+  it("setup waits for the previous pool's disposal", async () => {
+    let disposed = 0;
+    const slow = pooled(() => 1, {
+      iterations: 2,
+      dispose: async () => {
+        await new Promise((r) => setTimeout(r, 30));
+        disposed++;
+      },
+    });
+    await slow.benchOptions.setup(undefined, "run");
+    // tinybench calls teardown without awaiting it
+    void slow.benchOptions.teardown();
+    const next = pooled(() => 2, { iterations: 1 });
+    await next.benchOptions.setup(undefined, "run");
+    expect(disposed).toBe(3);
   });
 });

@@ -34,6 +34,11 @@ describe("runRamp", () => {
     expect(lines[1]!.result?.rssMB).toBe(9000);
   }, 20_000);
 
+  it("judges memory on the operation's peak when a step reports it", async () => {
+    const lines = await runRamp("op-rss", { script });
+    expect(lines.map((l) => l.over ?? "ok")).toEqual(["ok", "ok", "ok"]);
+  }, 20_000);
+
   it("stops after a result over the time limit", async () => {
     const lines = await runRamp("slow", { script });
     expect(lines.map((l) => l.over ?? "ok")).toEqual(["ok", "time"]);

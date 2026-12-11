@@ -48,11 +48,16 @@ export class OverlayBlockstore extends BaseBlockstore {
   }
 }
 
+// tinybench does not await teardown, so a pool's disposal can still be
+// running when the next bench starts; every setup waits for it first
+let disposing: Promise<void> = Promise.resolve();
+
 /**
  * Per-iteration state for a vitest bench whose operation consumes its
  * input. tinybench has no per-iteration hook here, so the bench runs a fixed
  * number of iterations and `setup` (untimed, before warmup and before the
- * run) prepares one state per iteration.
+ * run) prepares one state per iteration, plus one for tinybench's first
+ * probing call.
  */
 export const pooled = <T>(
   make: () => Promise<T> | T,
@@ -77,8 +82,9 @@ export const pooled = <T>(
       warmupTime: 0,
       warmupIterations,
       setup: async (_task: unknown, mode?: "run" | "warmup") => {
+        await disposing;
         const count =
-          mode === "warmup" ? warmupIterations : options.iterations + 1;
+          (mode === "warmup" ? warmupIterations : options.iterations) + 1;
         items = [];
         for (let i = 0; i < count; i++) {
           const item = await make();
@@ -86,8 +92,18 @@ export const pooled = <T>(
           items.push(item);
         }
       },
-      teardown: async () => {
-        for (const item of made.splice(0)) await options.dispose?.(item);
+      teardown: (): Promise<void> => {
+        const items = made.splice(0);
+        disposing = disposing.then(async () => {
+          for (const item of items) {
+            try {
+              await options.dispose?.(item);
+            } catch (e) {
+              console.error("bench pool dispose failed", e);
+            }
+          }
+        });
+        return disposing;
       },
     },
   };

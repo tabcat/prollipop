@@ -1,11 +1,14 @@
 /**
  * What one ramp step measured. `ms` is the timed operation only; setup is
- * reported separately as `setupMs` when a step has any.
+ * reported separately as `setupMs` when a step has any. `rssMB` is the
+ * process's peak (setup included); `opRssMB` and `opHeapMB`, when a step
+ * reports them, are sampled during the timed operation only.
  */
 export interface StepResult {
   ms: number;
-  heapMB: number;
   rssMB: number;
+  opRssMB?: number;
+  opHeapMB?: number;
   [key: string]: unknown;
 }
 

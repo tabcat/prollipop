@@ -56,9 +56,16 @@ export const createIsBoundary: CreateIsBoundary = (
 
     const digest = hasher.encode(bytes);
 
-    return (
-      new DataView(digest.buffer, digest.byteOffset, 4).getUint32(0) < limit
-    );
+    // the first four bytes as a big-endian uint32, read directly: a DataView
+    // per key costs about half as much again as hashing a short key
+    const first =
+      ((digest[0]! << 24) |
+        (digest[1]! << 16) |
+        (digest[2]! << 8) |
+        digest[3]!) >>>
+      0;
+
+    return first < limit;
   };
 };
 

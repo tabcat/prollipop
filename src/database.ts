@@ -27,19 +27,13 @@ export const MAX_INLINE_VALUE = 128;
  *
  * ```
  * import { sha256 } from "@noble/hashes/sha2.js";
- * import { create } from "multiformats/hashes/digest";
  * import { Prollipop } from "prollipop/database";
  * import { createEmptyTree } from "prollipop";
  * import { MemoryBlockstore } from "blockstore-core";
  *
- * const hasher = {
- *   name: "sha2-256",
- *   code: 0x12,
- *   encode: (bytes) => sha256(bytes),
- *   digest: (bytes) => create(0x12, sha256(bytes)),
- * };
+ * const hasher = { code: 0x12, encode: sha256 };
  * const blockstore = new MemoryBlockstore();
- * const tree = createEmptyTree({ hashers: hasher });
+ * const tree = createEmptyTree({ hashers: { bucket: hasher } });
  * const { cid, bytes } = tree.root.getAddressed();
  * await blockstore.put(cid, bytes);
  *

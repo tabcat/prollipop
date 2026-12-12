@@ -37,26 +37,19 @@ bucket bytes are canonical, and diffs are exact.
 
 Requires blockstores implementing interface-blockstore v7 (Helia 7+, blockstore-level 4+, blockstore-core 7+). Trees written by 4.0.0 do not load; rebuild them from their entries. Values are CIDs (use identity CIDs for small inline values), and every link in a bucket is a dag-cbor CID link, so IPLD tools see the whole tree.
 
-prollipop ships no hash implementation. Trees take their hashers as parameters: multiformats `SyncMultihashHasher`s, which hash synchronously. One hasher can do both jobs, or pass `{ bucket, boundary }` to hash bucket CIDs and keys for the closing rule with different functions. For example sha2-256 from `@noble/hashes`:
+prollipop ships no hash implementation. Trees take their hashers as parameters: a `Hasher` is a multihash `code` and a synchronous `encode` that returns the raw digest, the same fields as multiformats' `SyncMultihashHasher`. `bucket` hashes bucket bytes into their CIDs; `boundary` hashes keys for the closing rule and defaults to `bucket`. For example sha2-256 from `@noble/hashes`:
 
 ```ts
 import { sha256 } from "@noble/hashes/sha2.js";
-import type { SyncMultihashHasher } from "multiformats/hashes/interface";
-import { create } from "multiformats/hashes/digest";
 import { createEmptyTree, loadTree } from "prollipop";
 
-const hasher: SyncMultihashHasher<0x12> = {
-  name: "sha2-256",
-  code: 0x12,
-  encode: (bytes) => sha256(bytes),
-  digest: (bytes) => create(0x12, sha256(bytes)),
-};
-const tree = createEmptyTree({ hashers: hasher });
+const hasher = { code: 0x12, encode: sha256 };
+const tree = createEmptyTree({ hashers: { bucket: hasher } });
 // later
 const loaded = await loadTree(blockstore, root, { hashers: [hasher] });
 ```
 
-multiformats' own `sha256` is not one: in browsers it hashes asynchronously.
+multiformats' own `sha256` does not fit: in browsers it hashes asynchronously.
 
 ## Build
 

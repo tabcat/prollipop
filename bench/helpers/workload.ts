@@ -13,12 +13,7 @@ import type {
 } from "../../src/interface.js";
 import type { Update } from "../../src/mutate.js";
 
-export const sha256Hasher: Hasher = {
-  name: "sha2-256",
-  code: 0x12,
-  encode: (bytes) => sha256(bytes),
-  digest: (bytes) => createDigest(0x12, sha256(bytes)),
-};
+export const sha256Hasher: Hasher = { code: 0x12, encode: sha256 };
 export const hashers: TreeHashers = {
   bucket: sha256Hasher,
   boundary: sha256Hasher,

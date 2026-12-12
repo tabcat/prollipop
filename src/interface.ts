@@ -1,6 +1,5 @@
 import { Blockstore } from "interface-blockstore";
 import type { CID } from "multiformats/cid";
-import type { SyncMultihashHasher } from "multiformats/hashes/interface";
 
 export type Await<T> = Promise<T> | T;
 
@@ -97,22 +96,41 @@ export interface Context {
 }
 
 /**
- * A synchronous multihash hasher, multiformats' `SyncMultihashHasher`. The
- * tree reads its `code` and the raw digest `encode` returns.
+ * A synchronous hash function, named by its multihash code. It is the part
+ * of multiformats' `SyncMultihashHasher` the tree uses, so a synchronous
+ * multiformats hasher can be passed as it is.
  */
-export type Hasher = SyncMultihashHasher;
+export interface Hasher {
+  /**
+   * The multihash code of the hash function.
+   */
+  readonly code: number;
+  /**
+   * Hashes `input` into its raw digest.
+   */
+  encode(input: Uint8Array): Uint8Array;
+}
 
 /**
- * The hash functions of a tree. Every bucket of a tree uses the same ones.
+ * The hash functions a tree is created with. Every bucket of a tree uses the
+ * same ones.
  */
-export interface TreeHashers {
+export interface Hashers {
   /**
    * Hashes bucket bytes into the multihash of the bucket's CID.
    */
   readonly bucket: Hasher;
   /**
-   * Hashes `[level, ...key]` for the closing rule's boundary check.
+   * Hashes `[level, ...key]` for the closing rule's boundary check. Must
+   * yield at least 4 bytes. Defaults to `bucket`.
    */
+  readonly boundary?: Hasher | undefined;
+}
+
+/**
+ * A tree's hashers, with the boundary hasher resolved.
+ */
+export interface TreeHashers extends Hashers {
   readonly boundary: Hasher;
 }
 

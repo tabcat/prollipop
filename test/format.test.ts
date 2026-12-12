@@ -26,12 +26,7 @@ import {
   sync,
 } from "../src/index.js";
 import { Entry, Hasher, ProllyTree } from "../src/interface.js";
-import {
-  sha256,
-  syncHasher,
-  testHasherList,
-  testHashers,
-} from "./helpers/hashers.js";
+import { sha256, testHasherList, testHashers } from "./helpers/hashers.js";
 import {
   getBytes,
   numberToBytes,
@@ -39,7 +34,7 @@ import {
   valueOf,
 } from "./helpers/utils.js";
 
-const sha512: Hasher = syncHasher("sha2-512", 0x13, nobleSha512);
+const sha512: Hasher = { code: 0x13, encode: nobleSha512 };
 
 const entries = (n: number): Entry[] =>
   Array.from(
@@ -190,7 +185,7 @@ describe("bucket format", () => {
     await a.open();
     await b.open();
     try {
-      const options = { average: 8, hashers: sha512 };
+      const options = { average: 8, hashers: { bucket: sha512 } };
       const source = createEmptyTree(options);
       await build(a, source, 3_000);
       expect(source.root.mh).toBe(0x13);

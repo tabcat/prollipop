@@ -10,6 +10,7 @@ import {
 } from "@noble/hashes/sha2.js";
 import { MemoryBlockstore } from "blockstore-core/memory";
 import { from } from "multiformats/hashes/hasher";
+import { identity } from "multiformats/hashes/identity";
 import type { SyncMultihashHasher } from "multiformats/hashes/interface";
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -25,10 +26,10 @@ import {
   sync,
 } from "../src/index.js";
 import { Entry, Hasher, ProllyTree } from "../src/interface.js";
-import { sha256, syncHasher, testHashers } from "./helpers/hashers.js";
+import { sha256, testHashers } from "./helpers/hashers.js";
 import { numberToBytes, valueOf } from "./helpers/utils.js";
 
-const sha512: Hasher = syncHasher("sha2-512", 0x13, nobleSha512);
+const sha512: Hasher = { code: 0x13, encode: nobleSha512 };
 const sha512Bucket = { bucket: sha512, boundary: sha256 };
 
 const ids = Array.from({ length: 2_000 }, (_, i) => i);
@@ -110,15 +111,16 @@ describe("per-tree hashers", () => {
 
   it("loadTree rejects a boundary hasher shorter than 4 bytes", async () => {
     const a = new MemoryBlockstore();
-    const full = syncHasher("full", 0x99, nobleSha512);
+    const full = { code: 0x99, encode: nobleSha512 };
     const tree = createEmptyTree({
       hashers: { bucket: sha256, boundary: full },
       average: 8,
     });
     await build(a, tree);
-    const short = syncHasher("short", 0x99, (b) =>
-      nobleSha512(b).subarray(0, 2),
-    );
+    const short: Hasher = {
+      code: 0x99,
+      encode: (b) => nobleSha512(b).subarray(0, 2),
+    };
     await expect(
       loadTree(a, tree.root.getAddressed().cid, { hashers: [sha256, short] }),
     ).rejects.toThrow(RangeError);
@@ -126,7 +128,7 @@ describe("per-tree hashers", () => {
 
   it("rejects a hasher code that is not a uint32", () => {
     for (const code of [-1, 1.5, 2 ** 40]) {
-      const bad = syncHasher("bad", code, nobleSha512);
+      const bad = { code: code, encode: nobleSha512 };
       expect(() =>
         createEmptyTree({ hashers: { bucket: bad, boundary: sha256 } }),
       ).toThrow(RangeError);
@@ -136,22 +138,30 @@ describe("per-tree hashers", () => {
     }
   });
 
-  it("createEmptyTree requires both hashers", () => {
+  it("createEmptyTree requires a bucket hasher", () => {
     const create = createEmptyTree as (options?: object) => ProllyTree;
-    expect(() => create()).toThrow("hashers is required");
-    expect(() => create({})).toThrow("hashers is required");
-    expect(() => create({ hashers: { bucket: sha256 } })).toThrow(
-      "hashers.boundary is required",
-    );
-    expect(() => create({ hashers: { boundary: sha256 } })).toThrow(
-      "hashers.bucket is required",
-    );
+    for (const options of [
+      undefined,
+      {},
+      { hashers: {} },
+      { hashers: { boundary: sha256 } },
+      // a bare hasher is not the hashers object
+      { hashers: sha256 },
+    ]) {
+      expect(() => create(options)).toThrow("hashers.bucket is required");
+    }
   });
 
-  it("one hasher serves as both the bucket and boundary hasher", () => {
-    const tree = createEmptyTree({ hashers: sha256 });
+  it("the boundary hasher defaults to the bucket hasher", () => {
+    const tree = createEmptyTree({ hashers: { bucket: sha256 } });
     expect(tree.hashers).toEqual({ bucket: sha256, boundary: sha256 });
     expect(tree).toEqual(createEmptyTree({ hashers: testHashers }));
+  });
+
+  it("takes multiformats' sync hashers as they are", () => {
+    // a type check: SyncMultihashHasher has the code and encode a Hasher needs
+    const hasher: Hasher = identity;
+    expect(hasher.code).toBe(0);
   });
 
   it("takes a hasher made by multiformats' from()", async () => {
@@ -162,9 +172,12 @@ describe("per-tree hashers", () => {
       encode: (b) => nobleSha256(b),
     }) as SyncMultihashHasher<0x12>;
     const a = new MemoryBlockstore();
-    const tree = createEmptyTree({ hashers: hasher, average: 8 });
+    const tree = createEmptyTree({ hashers: { bucket: hasher }, average: 8 });
     await build(a, tree);
-    const reference = createEmptyTree({ hashers: sha256, average: 8 });
+    const reference = createEmptyTree({
+      hashers: { bucket: sha256 },
+      average: 8,
+    });
     await build(new MemoryBlockstore(), reference);
     expect(
       tree.root.getAddressed().cid.equals(reference.root.getAddressed().cid),
@@ -182,7 +195,7 @@ describe("per-tree hashers", () => {
       ...sha256,
       encode: async (b: Uint8Array) => sha256.encode(b),
     } as unknown as Hasher;
-    expect(() => createEmptyTree({ hashers: async })).toThrow(
+    expect(() => createEmptyTree({ hashers: { bucket: async } })).toThrow(
       "encode must return a Uint8Array",
     );
     expect(() =>
@@ -190,7 +203,7 @@ describe("per-tree hashers", () => {
     ).toThrow(TypeError);
 
     const a = new MemoryBlockstore();
-    const tree = createEmptyTree({ hashers: sha256 });
+    const tree = createEmptyTree({ hashers: testHashers });
     const { cid, bytes } = tree.root.getAddressed();
     await a.put(cid, bytes);
     await expect(loadTree(a, cid, { hashers: [async] })).rejects.toThrow(
@@ -230,7 +243,7 @@ describe("per-tree hashers", () => {
       createEmptyTree({
         hashers: {
           bucket: sha256,
-          boundary: syncHasher("short", 0x99, () => new Uint8Array(3)),
+          boundary: { code: 0x99, encode: () => new Uint8Array(3) },
         },
       }),
     ).toThrow(RangeError);

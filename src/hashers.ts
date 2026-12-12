@@ -26,7 +26,7 @@ export const validateHasher = (hasher: Hasher): void => {
     !(hasher.encode(new Uint8Array()) instanceof Uint8Array)
   ) {
     throw new TypeError(
-      "hasher must be a SyncMultihashHasher: encode must return a Uint8Array.",
+      "hasher must hash synchronously: encode must return a Uint8Array.",
     );
   }
   if (

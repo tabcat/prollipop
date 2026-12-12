@@ -25,6 +25,7 @@ import {
   Bucket,
   Entry,
   Hasher,
+  Hashers,
   KeyLike,
   KeyRange,
   ProllyTree,
@@ -46,7 +47,7 @@ export type {
   EntryDiff,
   ProllyTreeDiff,
 } from "./diff.js";
-export type { Hasher, TreeHashers } from "./interface.js";
+export type { Hasher, Hashers, TreeHashers } from "./interface.js";
 export type { Update } from "./mutate.js";
 export { diff, mutate };
 
@@ -59,49 +60,34 @@ export interface CreateTreeOptions {
    */
   average?: number | undefined;
   /**
-   * The tree's hashers: one hasher for both jobs, or `bucket` to hash bucket
-   * bytes into their CIDs and `boundary` to hash keys for the closing rule.
-   * The boundary hasher must yield at least 4 bytes.
+   * The tree's hashers: `bucket` hashes bucket bytes into their CIDs, and
+   * `boundary` (by default the same hasher) hashes keys for the closing rule.
    */
-  hashers: Hasher | { bucket: Hasher; boundary: Hasher };
+  hashers: Hashers;
 }
 
 /**
  * Creates an empty prolly-tree. prollipop ships no hash implementation, so
- * the tree's hashers are always given as multiformats `SyncMultihashHasher`s,
- * for example sha2-256 from `@noble/hashes`:
+ * the tree's hashers are always given, for example sha2-256 from
+ * `@noble/hashes`:
  *
  * ```
  * import { sha256 } from "@noble/hashes/sha2.js";
- * import { create } from "multiformats/hashes/digest";
  *
- * const hasher = {
- *   name: "sha2-256",
- *   code: 0x12,
- *   encode: (bytes) => sha256(bytes),
- *   digest: (bytes) => create(0x12, sha256(bytes)),
- * };
- * const tree = createEmptyTree({ hashers: hasher });
+ * const hasher = { code: 0x12, encode: sha256 };
+ * const tree = createEmptyTree({ hashers: { bucket: hasher } });
  * ```
  *
  * @param options - the tree's hashers and average
  * @returns
  */
 export function createEmptyTree(options: CreateTreeOptions): ProllyTree {
-  const given = options?.hashers as CreateTreeOptions["hashers"] | undefined;
-  if (given == null) {
-    throw new TypeError("hashers is required.");
-  }
-  const { bucket, boundary } =
-    "bucket" in given || "boundary" in given
-      ? (given as Partial<TreeHashers>)
-      : { bucket: given, boundary: given };
+  const given = options?.hashers as Partial<Hashers> | undefined;
+  const bucket = given?.bucket;
   if (bucket == null) {
     throw new TypeError("hashers.bucket is required.");
   }
-  if (boundary == null) {
-    throw new TypeError("hashers.boundary is required.");
-  }
+  const boundary = given?.boundary ?? bucket;
   validateHasher(bucket);
   validateBoundaryHasher(boundary);
   const hashers: TreeHashers = { bucket, boundary };

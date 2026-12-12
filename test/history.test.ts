@@ -363,20 +363,22 @@ describe("edge cases", () => {
     await expect(apply(blockstore, tree, [[b]])).rejects.toThrow(TypeError);
   });
 
-  it("lets consumers delete removed buckets as diffs arrive", async () => {
-    // the pattern usage.test.ts documents: removed buckets may be deleted
+  it("lets consumers delete removed buckets once mutate is done", async () => {
+    // added buckets are stored as they arrive, removed ones deleted at the end
     for (const key of [3, 500, 1000, 1999]) {
       const ids = Array.from({ length: 2000 }, (_, i) => i);
       const { blockstore, tree } = await build(4, ids);
+      const removed: Bucket[] = [];
       for await (const d of mutate(blockstore, tree, [[entryOf(key, 9)]])) {
         for (const [r, a] of d.buckets) {
-          if (r != null) await blockstore.delete(r.getAddressed().cid);
+          if (r != null) removed.push(r);
           if (a != null) {
             const { cid, bytes } = a.getAddressed();
             await blockstore.put(cid, bytes);
           }
         }
       }
+      for (const r of removed) await blockstore.delete(r.getAddressed().cid);
       expect(await reachable(blockstore, tree)).toEqual(
         digestsOf(
           referenceBuild(
@@ -388,7 +390,7 @@ describe("edge cases", () => {
     }
   });
 
-  it("yields nothing and keeps the tree when the input fails part way", async () => {
+  it("keeps the tree when the input fails part way", async () => {
     const ids = Array.from({ length: 2000 }, (_, i) => i);
     const { blockstore, tree } = await build(4, ids);
     const root = hex(tree.root.getAddressed().cid.multihash.digest);
@@ -405,7 +407,8 @@ describe("edge cases", () => {
       throw new Error("source died");
     }
     await expect(run(dies())).rejects.toThrow("source died");
-    expect(yielded).toBe(0);
+    // windows before the failure were already yielded
+    expect(yielded).toBeGreaterThan(0);
     expect(hex(tree.root.getAddressed().cid.multihash.digest)).toBe(root);
   });
 
@@ -456,19 +459,15 @@ describe("edge cases", () => {
     expect(tree.root).toBe(empty);
   });
 
-  it("keeps the old root while yielding and ignores an abort once yielding", async () => {
+  it("keeps the old root while yielding", async () => {
     const ids = Array.from({ length: 2000 }, (_, i) => i);
     const { blockstore, tree } = await build(4, ids);
     expect(tree.root.level).toBeGreaterThanOrEqual(2);
     const old = tree.root;
-    const controller = new AbortController();
     let yielded = 0;
-    for await (const d of mutate(blockstore, tree, [[entryOf(1000, 9)]], {
-      signal: controller.signal,
-    })) {
+    for await (const d of mutate(blockstore, tree, [[entryOf(1000, 9)]])) {
       expect(tree.root).toBe(old);
       yielded++;
-      controller.abort();
       for (const [, a] of d.buckets) {
         if (a != null) {
           const { cid, bytes } = a.getAddressed();
@@ -484,6 +483,26 @@ describe("edge cases", () => {
     expect(hex(tree.root.getAddressed().cid.multihash.digest)).toBe(
       hex(ref.at(-1)![0]!.getAddressed().cid.multihash.digest),
     );
+  });
+
+  it("an abort while yielding rejects and keeps the old root", async () => {
+    const ids = Array.from({ length: 2000 }, (_, i) => i);
+    const { blockstore, tree } = await build(4, ids);
+    const old = tree.root;
+    const controller = new AbortController();
+    let yielded = 0;
+    await expect(
+      (async () => {
+        for await (const _ of mutate(blockstore, tree, [[entryOf(1000, 9)]], {
+          signal: controller.signal,
+        })) {
+          yielded++;
+          controller.abort(new Error("stop"));
+        }
+      })(),
+    ).rejects.toThrow("stop");
+    expect(yielded).toBe(1);
+    expect(tree.root).toBe(old);
   });
 
   it("leaves the old root when the consumer stops after the first diff", async () => {

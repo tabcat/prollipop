@@ -21,8 +21,10 @@
  * edges of the gaps between windows.
  *
  * Input is read as it arrives: a window is rebuilt as soon as the updates
- * for its buckets have arrived. `mutate` holds every diff until all reads are
- * done and all input is checked, then yields them.
+ * for its buckets have arrived, and its diffs are yielded as soon as it is
+ * rebuilt. Each window's diffs are final: the removed and added buckets of
+ * the whole mutation are exactly the windows' removed and added buckets, so
+ * nothing a window yields is undone by a later one.
  */
 
 import { encode } from "@ipld/dag-cbor";
@@ -744,9 +746,26 @@ async function countUntouched(
 }
 
 /**
- * Applies updates to a tree and yields the entry and bucket diffs.
+ * Applies updates to a tree and yields the entry and bucket diffs as they are
+ * found, in this order:
+ *
+ * 1. level 0, one yield per window in key order, with the window's entry
+ *    diffs (in key order) and bucket diffs;
+ * 2. each level above, bottom up, one yield per window in key order, with
+ *    bucket diffs only;
+ * 3. last, if the root changes level or the tree becomes empty: the old
+ *    buckets above the new root, and the empty root bucket.
+ *
+ * Bucket diffs within a yield are sorted. Every bucket diff is final: a
+ * removed bucket is not in the new tree and an added bucket is new to it.
+ *
  * The tree's root is set to the new root after the last diff is yielded:
  * read every diff, since stopping early leaves `tree.root` at the old root.
+ * Store added buckets as they arrive, but do not delete removed buckets from
+ * the blockstore until `mutate` is done: later windows still read the old
+ * tree. If `mutate` throws (bad input or an abort), `tree.root` stays at the
+ * old root and the diffs already yielded describe a mutation that did not
+ * happen: added buckets are then unused, and no removed bucket may be deleted.
  *
  * Updates must be sorted by key with at most one update per key, across all
  * the provided arrays. They are read as they arrive.
@@ -754,9 +773,8 @@ async function countUntouched(
  * @param blockstore - holds the tree's buckets
  * @param tree
  * @param updates
- * @param options - an abort signal; an abort before the first diff is
- * yielded rejects and leaves the tree unchanged. Once diffs are being yielded
- * all reads are done, and the signal is no longer checked.
+ * @param options - an abort signal, checked between windows and bucket
+ * reads; an abort rejects and leaves the tree unchanged.
  */
 export async function* mutate(
   blockstore: Blockfetcher,
@@ -766,24 +784,23 @@ export async function* mutate(
 ): AsyncIterable<ProllyTreeDiff> {
   options?.signal?.throwIfAborted();
 
-  // Diffs are held until every bucket has been read and all input has been
-  // checked: consumers may delete removed buckets as diffs arrive, and an
-  // input error must leave nothing half applied. Input is still read as it
-  // arrives, window by window.
-  const diffs: ProllyTreeDiff[] = [];
   const steps = mutateSteps(
     blockstore,
     { root: tree.root, hashers: tree.hashers },
     updates,
     options,
   );
-  let step = await steps.next();
-  while (step.done !== true) {
-    diffs.push(step.value);
+  let step: IteratorResult<ProllyTreeDiff, Bucket>;
+  try {
     step = await steps.next();
+    while (step.done !== true) {
+      yield step.value;
+      step = await steps.next();
+    }
+  } finally {
+    // a consumer that stops early ends the steps too, closing the input
+    await steps.return(undefined as never);
   }
-
-  yield* diffs;
 
   // set after yielding, so consumers still see the old root while handling diffs
   tree.root = step.value;
@@ -831,8 +848,7 @@ async function* mutateLevels(
         ? cursorSource(blockstore, tree, level, options)
         : virtualSource(virtual);
 
-    // rebuild the level, yielding level 0 window by window
-    const levelDiffs: BucketDiff[] = [];
+    // rebuild the level, yielding window by window
     options?.signal?.throwIfAborted();
     const run = rebuildLevel(
       source,
@@ -846,24 +862,16 @@ async function* mutateLevels(
     while (step.done !== true) {
       const { removed, added, entryDiffs } = step.value;
       const buckets = toDiffs(source.virtual ? [] : removed, added);
-      if (level === 0) {
-        if (oldIsEmpty && added.length > 0) {
-          // the old empty root bucket leaves the tree
-          buckets.push([oldRoot, null]);
-        }
-        if (entryDiffs.length > 0 || buckets.length > 0) {
-          yield { entries: entryDiffs, buckets: sortBucketDiffs(buckets) };
-        }
-      } else {
-        pushAll(levelDiffs, buckets);
+      if (level === 0 && oldIsEmpty && added.length > 0) {
+        // the old empty root bucket leaves the tree
+        buckets.push([oldRoot, null]);
+      }
+      if (entryDiffs.length > 0 || buckets.length > 0) {
+        yield { entries: entryDiffs, buckets: sortBucketDiffs(buckets) };
       }
       step = await run.next();
     }
     const summary = step.value;
-
-    if (levelDiffs.length > 0) {
-      yield { entries: [], buckets: sortBucketDiffs(levelDiffs) };
-    }
 
     if (summary.rebuilt < 2) {
       const untouched = source.isEmpty

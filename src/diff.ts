@@ -25,7 +25,7 @@ import { compareBytes, compareKeys, sortBucketDiffs } from "./compare.js";
 import {
   AbortOptions,
   Bucket,
-  BucketFetcher,
+  BucketStore,
   Context,
   Entry,
   ProllyTree,
@@ -111,7 +111,7 @@ const childRefs = (
  * Loads the bucket a ref points at, validating it against its place.
  */
 const load = async (
-  store: BucketFetcher,
+  store: Pick<BucketStore, "get">,
   ref: Ref,
   hashers: TreeHashers,
   options?: AbortOptions,
@@ -174,7 +174,7 @@ async function* loadInOrder<T>(
  * the buckets passed above it (all loaded, since they are all diffs).
  */
 async function descend(
-  store: BucketFetcher,
+  store: Pick<BucketStore, "get">,
   root: Bucket,
   level: number,
   concurrency: number,
@@ -231,7 +231,7 @@ interface SideRef {
  * bucket diffs are sorted within each yield.
  *
  * Bucket stores are trusted to return checked buckets (see
- * `BucketFetcher`); the default ones, from `createBucketStore`,
+ * `BucketStore`); the default ones, from `createBucketStore`,
  * trust their blockstore's blocks to have been verified before they were
  * written. Every loaded bucket is checked against its place in the tree.
  *
@@ -243,10 +243,10 @@ interface SideRef {
  * the most loads in flight
  */
 export async function* diff(
-  store: BucketFetcher,
+  store: Pick<BucketStore, "get">,
   left: ProllyTree,
   right: ProllyTree,
-  rightStore?: BucketFetcher,
+  rightStore?: Pick<BucketStore, "get">,
   options?: DiffOptions,
 ): AsyncIterable<ProllyTreeDiff> {
   options?.signal?.throwIfAborted();

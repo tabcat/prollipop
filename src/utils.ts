@@ -8,7 +8,7 @@ import {
   AbortOptions,
   Blockfetcher,
   Bucket,
-  BucketFetcher,
+  BucketStore,
   ComparableKey,
   Context,
   Entry,
@@ -133,7 +133,7 @@ async function readBlock(
  * @param options - an abort signal, passed to the fetcher
  */
 export async function loadBucket(
-  fetcher: BucketFetcher,
+  fetcher: Pick<BucketStore, "get">,
   cid: CID,
   context: Context,
   hashers: TreeHashers,
@@ -156,7 +156,7 @@ export async function loadBucket(
  * @param options - an abort signal, passed to the fetcher
  */
 export async function loadRootBucket(
-  fetcher: BucketFetcher,
+  fetcher: Pick<BucketStore, "get">,
   cid: CID,
   bucketHasher: Hasher,
   resolve: HasherResolver,
@@ -222,7 +222,7 @@ export interface PlacedBucket {
  * @returns
  */
 export async function loadChildren(
-  fetcher: BucketFetcher,
+  fetcher: Pick<BucketStore, "get">,
   { bucket, rangeMin }: PlacedBucket,
   hashers: TreeHashers,
   options?: AbortOptions,

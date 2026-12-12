@@ -161,16 +161,19 @@ export type Blockfetcher = Pick<Blockstore, "get">;
 export type HasherResolver = (code: number) => Hasher;
 
 /**
- * Reads buckets. `createBucketFetcher` makes one from a blockstore;
- * wrap it to add a cache of decoded buckets.
+ * Reads and writes buckets. `createBucketStore` makes one from a
+ * blockstore; wrap it to add a cache of decoded buckets. Functions that only
+ * read take `Pick<BucketStore, "get">`, so a read-only store needs only
+ * `get`.
  *
- * A bucket fetcher is trusted, as blockstores are: `get` must return the
- * bucket `cid` addresses, decoded and checked as the default fetcher does
+ * A bucket store is trusted, as blockstores are: `get` must return the
+ * bucket `cid` addresses, decoded and checked as the default store does
  * (dag-cbor CIDv1, canonical bytes, bucket shape, sorted keys, child links,
  * and no key but the last closing the bucket). prollipop checks the bucket's
- * place in the tree on every load.
+ * place in the tree on every load. Buckets given to `put` were built by
+ * prollipop, so a cache can keep them as they are.
  */
-export interface BucketFetcher {
+export interface BucketStore {
   /**
    * Reads and decodes the bucket `cid` addresses.
    *
@@ -184,14 +187,7 @@ export interface BucketFetcher {
     hashers: HasherResolver,
     options?: AbortOptions,
   ): Promise<DecodedBucket>;
-}
 
-/**
- * Reads and writes buckets. `createBucketStore` makes one from a
- * blockstore; wrap it to add a cache of decoded buckets. Buckets given to
- * `put` were built by prollipop, so a cache can keep them as they are.
- */
-export interface BucketStore extends BucketFetcher {
   /**
    * Whether the store holds the bucket `cid` addresses.
    */

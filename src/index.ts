@@ -21,7 +21,6 @@ import {
   AbortOptions,
   AwaitIterable,
   Bucket,
-  BucketFetcher,
   BucketStore,
   Entry,
   Hasher,
@@ -32,7 +31,7 @@ import {
   TreeHashers,
 } from "./interface.js";
 import { mutate } from "./mutate.js";
-import { createBucketFetcher, createBucketStore } from "./store.js";
+import { createBucketStore } from "./store.js";
 import {
   createEmptyBucket,
   getBucketBoundary,
@@ -49,7 +48,6 @@ export type {
   ProllyTreeDiff,
 } from "./diff.js";
 export type {
-  BucketFetcher,
   BucketStore,
   DecodedBucket,
   Hasher,
@@ -58,7 +56,7 @@ export type {
   TreeHashers,
 } from "./interface.js";
 export type { Update } from "./mutate.js";
-export { createBucketFetcher, createBucketStore, diff, mutate };
+export { createBucketStore, diff, mutate };
 
 /**
  * Options for {@link createEmptyTree}.
@@ -121,7 +119,7 @@ export interface LoadTreeOptions extends AbortOptions {
  * Loads a prolly-tree from a bucket store.
  *
  * Bucket stores are trusted to return checked buckets (see
- * {@link BucketFetcher}); the default ones, from {@link createBucketStore},
+ * {@link BucketStore}); the default ones, from {@link createBucketStore},
  * trust their blockstore's blocks to have been verified before they were
  * written. Every loaded bucket is checked against its place in the tree.
  *
@@ -131,7 +129,7 @@ export interface LoadTreeOptions extends AbortOptions {
  * @returns
  */
 export async function loadTree(
-  store: BucketFetcher,
+  store: Pick<BucketStore, "get">,
   root: CID,
   options: LoadTreeOptions,
 ): Promise<ProllyTree> {
@@ -173,7 +171,7 @@ export function cloneTree(tree: ProllyTree): ProllyTree {
  * @returns Associated Entry if found, otherwise returns a key.
  */
 export async function* search(
-  store: BucketFetcher,
+  store: Pick<BucketStore, "get">,
   tree: ProllyTree,
   keys: AwaitIterable<KeyLike[]>,
   options?: AbortOptions,
@@ -236,7 +234,7 @@ export async function* search(
  * @param range - start (inclusive) and end (exclusive) of key range to read.
  */
 export async function* range(
-  store: BucketFetcher,
+  store: Pick<BucketStore, "get">,
   tree: ProllyTree,
   range: KeyRange,
   options?: AbortOptions,
@@ -286,10 +284,10 @@ export async function* range(
  * @param options - an abort signal, and the most loads in flight while diffing
  */
 export async function* merge(
-  store: BucketFetcher,
+  store: Pick<BucketStore, "get">,
   target: ProllyTree,
   source: ProllyTree,
-  remoteStore?: BucketFetcher,
+  remoteStore?: Pick<BucketStore, "get">,
   choose?: (a: Entry, b: Entry) => Entry,
   options?: DiffOptions,
 ): AsyncIterable<ProllyTreeDiff> {
@@ -348,7 +346,7 @@ export async function* sync(
   store: BucketStore,
   target: ProllyTree,
   source: ProllyTree,
-  remoteStore?: BucketFetcher,
+  remoteStore?: Pick<BucketStore, "get">,
   options?: DiffOptions,
 ): AsyncIterable<CID[]> {
   remoteStore = remoteStore ?? store;

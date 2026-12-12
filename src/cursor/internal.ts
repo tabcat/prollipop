@@ -3,7 +3,7 @@ import {
   AbortOptions,
   Await,
   Bucket,
-  BucketFetcher,
+  BucketStore,
   ComparableKey,
   Entry,
   KeyRange,
@@ -61,7 +61,7 @@ export const preMove = (
 };
 
 export interface CursorState {
-  store: BucketFetcher;
+  store: Pick<BucketStore, "get">;
   hashers: TreeHashers;
   currentBuckets: Bucket[];
   currentIndex: number;
@@ -71,7 +71,7 @@ export interface CursorState {
 }
 
 export const createCursorState = (
-  store: BucketFetcher,
+  store: Pick<BucketStore, "get">,
   tree: ProllyTree,
   options?: AbortOptions,
 ): CursorState => {

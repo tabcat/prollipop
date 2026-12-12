@@ -1,6 +1,6 @@
 import {
   AbortOptions,
-  BucketFetcher,
+  BucketStore,
   ComparableKey,
   ProllyTree,
 } from "../interface.js";
@@ -38,7 +38,7 @@ export interface Cursor extends CursorState {}
  * @returns
  */
 export const createCursor = (
-  store: BucketFetcher,
+  store: Pick<BucketStore, "get">,
   tree: ProllyTree,
   options?: AbortOptions,
 ): Cursor => {

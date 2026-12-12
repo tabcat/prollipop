@@ -48,7 +48,7 @@ import {
   AbortOptions,
   AwaitIterable,
   Bucket,
-  BucketFetcher,
+  BucketStore,
   ComparableKey,
   Context,
   Entry,
@@ -461,7 +461,7 @@ interface LevelSource {
 }
 
 const cursorSource = (
-  store: BucketFetcher,
+  store: Pick<BucketStore, "get">,
   tree: ProllyTree,
   level: number,
   options?: AbortOptions,
@@ -773,7 +773,7 @@ async function countUntouched(
  * reads; an abort rejects and leaves the tree unchanged.
  */
 export async function* mutate(
-  store: BucketFetcher,
+  store: Pick<BucketStore, "get">,
   tree: ProllyTree,
   updates: AwaitIterable<Update[]>,
   options?: AbortOptions,
@@ -803,7 +803,7 @@ export async function* mutate(
 }
 
 async function* mutateSteps(
-  store: BucketFetcher,
+  store: Pick<BucketStore, "get">,
   tree: ProllyTree,
   updates: AwaitIterable<Update[]>,
   options?: AbortOptions,
@@ -817,7 +817,7 @@ async function* mutateSteps(
 }
 
 async function* mutateLevels(
-  store: BucketFetcher,
+  store: Pick<BucketStore, "get">,
   tree: ProllyTree,
   input: UpdateReader,
   options?: AbortOptions,

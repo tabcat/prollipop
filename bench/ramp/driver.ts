@@ -99,10 +99,15 @@ const run = (
     });
   });
 
+// V8 prints a heap error and aborts; the kernel's out-of-memory killer sends
+// a SIGKILL with no message. A SIGKILL from the driver's own timer is handled
+// before this check.
 const outOfMemory = (exit: Exit): boolean =>
   /heap out of memory|Reached heap limit|ERR_MEMORY|Allocation failed/.test(
     exit.stderr,
-  ) || exit.signal === "SIGABRT";
+  ) ||
+  exit.signal === "SIGABRT" ||
+  exit.signal === "SIGKILL";
 
 const lastError = (stderr: string): string => {
   const lines = stderr.trim().split("\n");

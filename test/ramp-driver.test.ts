@@ -1,7 +1,8 @@
 /**
  * The ramp driver runs each step in its own process and stops at the first
  * step over a limit: a step killed at the time limit, a step that runs out
- * of heap, or a result over the time or RSS limit.
+ * of heap or is killed by the kernel's out-of-memory killer, or a result over
+ * the time or RSS limit.
  */
 
 import { existsSync } from "node:fs";
@@ -26,6 +27,14 @@ describe("runRamp", () => {
   it("records a step that runs out of heap and stops", async () => {
     const lines = await runRamp("heap", { script, maxOldSpaceMB: 64 });
     expect(lines.map((l) => l.result?.ms ?? l.over)).toEqual([1, "memory"]);
+  }, 20_000);
+
+  it("records a step killed by a SIGKILL it did not send as over memory", async () => {
+    const lines = await runRamp("oom-kill", { script });
+    expect(lines.map((l) => l.result?.ms ?? l.over ?? l.error)).toEqual([
+      1,
+      "memory",
+    ]);
   }, 20_000);
 
   it("stops after a result over the RSS limit", async () => {

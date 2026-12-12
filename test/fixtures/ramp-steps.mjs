@@ -8,6 +8,8 @@ const steps = {
   "op-rss": [{ n: 1 }, { rss: 9000, opRss: 100 }, { n: 3 }],
   slow: [{ n: 1 }, { ms: 70_000 }, { n: 3 }],
   fail: [{ n: 1 }, { fail: true }, { n: 3 }],
+  // the kernel's out-of-memory killer ends a process with SIGKILL and no message
+  "oom-kill": [{ n: 1 }, { sigkill: true }, { n: 3 }],
   tmp: [{ record: process.env.RAMP_TEST_RECORD, sleep: 5000 }],
   grid: { grid: true, steps: [{ n: 1 }, { ms: 70_000 }, { n: 3 }] },
 };
@@ -30,6 +32,7 @@ if (step.alloc) {
   const a = [];
   for (;;) a.push(new Array(1e6).fill(1));
 }
+if (step.sigkill) process.kill(process.pid, "SIGKILL");
 if (step.fail) throw new Error("step failed on purpose");
 console.log("noise before the result");
 console.log(

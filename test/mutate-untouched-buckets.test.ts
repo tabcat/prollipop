@@ -75,7 +75,7 @@ describe("gap shapes around windows (exact root detection)", () => {
                 .map((i) => entryOf(i, i === editId ? 9 : 0));
 
               const bs = new MemoryBlockstore();
-              const tree = createEmptyTree({ ...testHashers, average });
+              const tree = createEmptyTree({ hashers: testHashers, average });
               await apply(bs, tree, before);
               const got = await apply(bs, tree, updates);
               const afterRef = referenceBuild(average, after);

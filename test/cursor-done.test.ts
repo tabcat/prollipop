@@ -17,7 +17,7 @@ const entryOf = (k: number) => new DefaultEntry(numberToBytes(k), valueOf(k));
 
 async function build(ids: number[]): Promise<[MemoryBlockstore, ProllyTree]> {
   const bs = new MemoryBlockstore();
-  const tree = createEmptyTree({ ...testHashers, average: 32 });
+  const tree = createEmptyTree({ hashers: testHashers, average: 32 });
   for await (const d of mutate(bs, tree, [ids.map(entryOf)])) {
     for (const [, a] of d.buckets) {
       if (a) await bs.put(a.getAddressed().cid, a.getAddressed().bytes);

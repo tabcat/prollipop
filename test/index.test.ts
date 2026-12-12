@@ -33,7 +33,7 @@ vi.mock("../src/boundary.js");
 describe("index", () => {
   describe("createEmptyTree", () => {
     it("returns an empty tree", () => {
-      expect(createEmptyTree(testHashers)).to.deep.equal(
+      expect(createEmptyTree({ hashers: testHashers })).to.deep.equal(
         new DefaultProllyTree(
           createBucket(
             average,
@@ -42,8 +42,7 @@ describe("index", () => {
             { isTail: true, isHead: true },
             testHashers,
           ),
-          sha256Hasher,
-          sha256Hasher,
+          { bucket: sha256Hasher, boundary: sha256Hasher },
         ),
       );
     });
@@ -152,7 +151,7 @@ describe("index", () => {
 
   describe("merge", () => {
     it("merges two trees", async () => {
-      const emptryTree = createEmptyTree(testHashers);
+      const emptryTree = createEmptyTree({ hashers: testHashers });
 
       expect(emptryTree).to.not.deep.equal(tree);
 
@@ -175,8 +174,7 @@ describe("index", () => {
           { isTail: true, isHead: true },
           testHashers,
         ),
-        sha256Hasher,
-        sha256Hasher,
+        { bucket: sha256Hasher, boundary: sha256Hasher },
       );
 
       expect(tree).to.not.deep.equal(tree2);
@@ -200,7 +198,7 @@ describe("index", () => {
   describe("sync", () => {
     it("fetches missing blocks and adds them to the local blockstore", async () => {
       const localBlockstore = new MemoryBlockstore();
-      const target = createEmptyTree({ ...testHashers, average });
+      const target = createEmptyTree({ hashers: testHashers, average });
 
       expect(target).to.not.deep.equal(tree);
 
@@ -227,7 +225,7 @@ describe("index", () => {
         has: async (key: Parameters<MemoryBlockstore["has"]>[0]) =>
           memory.has(key),
       }) as MemoryBlockstore;
-      const target = createEmptyTree({ ...testHashers, average });
+      const target = createEmptyTree({ hashers: testHashers, average });
 
       const { cid, bytes } = tree.root.getAddressed();
 

@@ -13,7 +13,7 @@ import { numberToBytes, valueOf } from "./helpers/utils.js";
 const entryOf = (k: number, v = 0) =>
   new DefaultEntry(numberToBytes(k), valueOf(v));
 async function build(bs: MemoryBlockstore, n: number, average = 4) {
-  const tree = createEmptyTree({ ...testHashers, average });
+  const tree = createEmptyTree({ hashers: testHashers, average });
   for await (const d of mutate(bs, tree, [
     Array.from({ length: n }, (_, i) => entryOf(i * 2)),
   ]))
@@ -40,7 +40,7 @@ describe("sync writes", () => {
     }
     const target = new Failing();
     const targetTree: ProllyTree = createEmptyTree({
-      ...testHashers,
+      hashers: testHashers,
       average: 4,
     });
     const unhandled: unknown[] = [];

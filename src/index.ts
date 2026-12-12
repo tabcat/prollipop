@@ -28,6 +28,7 @@ import {
   KeyLike,
   KeyRange,
   ProllyTree,
+  TreeHashers,
 } from "./interface.js";
 import { mutate } from "./mutate.js";
 import {
@@ -58,48 +59,55 @@ export interface CreateTreeOptions {
    */
   average?: number | undefined;
   /**
-   * Hashes bucket bytes into their CIDs.
+   * The tree's hashers: one hasher for both jobs, or `bucket` to hash bucket
+   * bytes into their CIDs and `boundary` to hash keys for the closing rule.
+   * The boundary hasher must yield at least 4 bytes.
    */
-  addressHasher: Hasher;
-  /**
-   * Hashes keys for the closing rule. Must yield at least 4 bytes.
-   */
-  boundaryHasher: Hasher;
+  hashers: Hasher | { bucket: Hasher; boundary: Hasher };
 }
 
 /**
  * Creates an empty prolly-tree. prollipop ships no hash implementation, so
- * the tree's hashers are always given, for example sha2-256 from
- * `@noble/hashes`:
+ * the tree's hashers are always given as multiformats `SyncMultihashHasher`s,
+ * for example sha2-256 from `@noble/hashes`:
  *
  * ```
  * import { sha256 } from "@noble/hashes/sha2.js";
+ * import { create } from "multiformats/hashes/digest";
  *
- * const hasher = { code: 0x12, digest: (bytes) => sha256(bytes) };
- * const tree = createEmptyTree({ addressHasher: hasher, boundaryHasher: hasher });
+ * const hasher = {
+ *   name: "sha2-256",
+ *   code: 0x12,
+ *   encode: (bytes) => sha256(bytes),
+ *   digest: (bytes) => create(0x12, sha256(bytes)),
+ * };
+ * const tree = createEmptyTree({ hashers: hasher });
  * ```
  *
  * @param options - the tree's hashers and average
  * @returns
  */
 export function createEmptyTree(options: CreateTreeOptions): ProllyTree {
-  const { addressHasher, boundaryHasher }: Partial<CreateTreeOptions> =
-    options ?? {};
-  if (addressHasher == null) {
-    throw new TypeError("addressHasher is required.");
+  const given = options?.hashers as CreateTreeOptions["hashers"] | undefined;
+  if (given == null) {
+    throw new TypeError("hashers is required.");
   }
-  if (boundaryHasher == null) {
-    throw new TypeError("boundaryHasher is required.");
+  const { bucket, boundary } =
+    "bucket" in given || "boundary" in given
+      ? (given as Partial<TreeHashers>)
+      : { bucket: given, boundary: given };
+  if (bucket == null) {
+    throw new TypeError("hashers.bucket is required.");
   }
-  validateHasher(addressHasher);
-  validateBoundaryHasher(boundaryHasher);
+  if (boundary == null) {
+    throw new TypeError("hashers.boundary is required.");
+  }
+  validateHasher(bucket);
+  validateBoundaryHasher(boundary);
+  const hashers: TreeHashers = { bucket, boundary };
   return new DefaultProllyTree(
-    createEmptyBucket(options.average ?? DEFAULT_AVERAGE, {
-      addressHasher,
-      boundaryHasher,
-    }),
-    addressHasher,
-    boundaryHasher,
+    createEmptyBucket(options.average ?? DEFAULT_AVERAGE, hashers),
+    hashers,
   );
 }
 
@@ -108,7 +116,7 @@ export function createEmptyTree(options: CreateTreeOptions): ProllyTree {
  */
 export interface LoadTreeOptions extends AbortOptions {
   /**
-   * Hashers for the multihash codes the tree uses: its address hash (the
+   * Hashers for the multihash codes the tree uses: its bucket hash (the
    * root CID's) and its boundary hash (the root bucket's `mh`).
    */
   hashers: Hasher[];
@@ -139,11 +147,7 @@ export async function loadTree(
     resolve,
     options,
   );
-  return new DefaultProllyTree(
-    bucket,
-    treeHashers.addressHasher,
-    treeHashers.boundaryHasher,
-  );
+  return new DefaultProllyTree(bucket, treeHashers);
 }
 
 /**
@@ -156,11 +160,7 @@ export async function loadTree(
  */
 export function cloneTree(tree: ProllyTree): ProllyTree {
   // only care about tree.root property mutations, Buckets and Entries of a tree should never be mutated
-  return new DefaultProllyTree(
-    tree.root,
-    tree.addressHasher,
-    tree.boundaryHasher,
-  );
+  return new DefaultProllyTree(tree.root, tree.hashers);
 }
 
 /**

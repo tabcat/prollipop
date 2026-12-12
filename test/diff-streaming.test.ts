@@ -45,7 +45,7 @@ async function build(
   entries: Entry[],
   average = 4,
 ): Promise<ProllyTree> {
-  const tree = createEmptyTree({ ...testHashers, average });
+  const tree = createEmptyTree({ hashers: testHashers, average });
   for await (const d of mutate(bs, tree, [entries]))
     for (const [, a] of d.buckets)
       if (a != null) {
@@ -109,7 +109,7 @@ describe("diff streaming", () => {
 
   it("yields level-0 entry diffs before reading the whole level", async () => {
     const bs = new Tracking();
-    const left = createEmptyTree({ ...testHashers, average: 4 });
+    const left = createEmptyTree({ hashers: testHashers, average: 4 });
     const right = await build(bs, leftEntries);
     let entryYields = 0;
     for await (const d of diff(bs, left, right, undefined, {
@@ -122,7 +122,7 @@ describe("diff streaming", () => {
 
   it("rejects a concurrency that is not a positive integer", async () => {
     const bs = new MemoryBlockstore();
-    const tree = createEmptyTree({ ...testHashers, average: 4 });
+    const tree = createEmptyTree({ hashers: testHashers, average: 4 });
     for (const concurrency of [0, -1, 1.5, Number.NaN]) {
       await expect(
         (async () => {
@@ -139,7 +139,7 @@ describe("diff streaming", () => {
     const source = await build(remote, leftEntries);
     remote.maxInFlight = 0;
     const local = new MemoryBlockstore();
-    const target = createEmptyTree({ ...testHashers, average: 4 });
+    const target = createEmptyTree({ hashers: testHashers, average: 4 });
     await local.put(
       target.root.getAddressed().cid,
       target.root.getAddressed().bytes,

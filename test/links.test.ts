@@ -80,7 +80,7 @@ const drain = async (it: AsyncIterable<unknown>): Promise<void> => {
 describe("CID links", () => {
   it("a dag-cbor link walk reaches every bucket and value", async () => {
     const blockstore = new MemoryBlockstore();
-    const tree = createEmptyTree({ ...testHashers, average: 4 });
+    const tree = createEmptyTree({ hashers: testHashers, average: 4 });
     const ids = Array.from({ length: 3_000 }, (_, i) => i);
     await apply(
       blockstore,
@@ -123,7 +123,7 @@ describe("CID links", () => {
       ),
     ];
     const a = new MemoryBlockstore();
-    const source = createEmptyTree({ ...testHashers, average: 4 });
+    const source = createEmptyTree({ hashers: testHashers, average: 4 });
     await apply(
       a,
       source,
@@ -132,7 +132,7 @@ describe("CID links", () => {
 
     const b = new MemoryBlockstore();
     await drain(
-      sync(b, createEmptyTree({ ...testHashers, average: 4 }), source, a),
+      sync(b, createEmptyTree({ hashers: testHashers, average: 4 }), source, a),
     );
     const reloaded = await loadTree(b, source.root.getAddressed().cid, {
       hashers: testHasherList,
@@ -147,7 +147,7 @@ describe("CID links", () => {
     const v1 = v0.toV1();
     const key = numberToBytes(1);
     const blockstore = new MemoryBlockstore();
-    const tree = createEmptyTree({ ...testHashers, average: 4 });
+    const tree = createEmptyTree({ hashers: testHashers, average: 4 });
     await apply(blockstore, tree, [new DefaultEntry(key, v1)]);
 
     await apply(blockstore, tree, [{ key, val: v0, strict: true }]);
@@ -179,7 +179,7 @@ describe("CID links", () => {
     for (const [name, link] of bad) {
       it(name, async () => {
         const blockstore = new MemoryBlockstore();
-        const tree = createEmptyTree({ ...testHashers, average: 4 });
+        const tree = createEmptyTree({ hashers: testHashers, average: 4 });
         await apply(
           blockstore,
           tree,

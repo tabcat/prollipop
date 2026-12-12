@@ -20,7 +20,7 @@ const buildTree = async (
   blockstore: MemoryBlockstore,
   ids: number[],
 ): Promise<{ tree: ProllyTree; root: CID }> => {
-  const tree = createEmptyTree({ ...testHashers, average: 4 });
+  const tree = createEmptyTree({ hashers: testHashers, average: 4 });
   for await (const { buckets } of mutate(blockstore, tree, [
     ids.map(entryOf),
   ])) {

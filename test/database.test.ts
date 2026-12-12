@@ -10,7 +10,7 @@ import { testHasherList, testHashers } from "./helpers/hashers.js";
 describe("database", () => {
   it("puts and gets strings", async () => {
     const blockstore = new MemoryBlockstore();
-    const emptyTree = createEmptyTree(testHashers);
+    const emptyTree = createEmptyTree({ hashers: testHashers });
     const { cid, bytes } = emptyTree.root.getAddressed();
     blockstore.put(cid, bytes);
 
@@ -34,7 +34,9 @@ describe("database", () => {
       }
     }
     const blockstore = new Failing();
-    const { cid, bytes } = createEmptyTree(testHashers).root.getAddressed();
+    const { cid, bytes } = createEmptyTree({
+      hashers: testHashers,
+    }).root.getAddressed();
     await blockstore.put(cid, bytes);
 
     const db = new Prollipop(blockstore, cid, testHasherList);
@@ -45,7 +47,7 @@ describe("database", () => {
 
   it("get returns undefined if the key does not exist", async () => {
     const blockstore = new MemoryBlockstore();
-    const emptyTree = createEmptyTree(testHashers);
+    const emptyTree = createEmptyTree({ hashers: testHashers });
     const { cid, bytes } = emptyTree.root.getAddressed();
     blockstore.put(cid, bytes);
 
@@ -56,7 +58,9 @@ describe("database", () => {
   });
 
   const newDb = async (blockstore: MemoryBlockstore): Promise<Prollipop> => {
-    const { cid, bytes } = createEmptyTree(testHashers).root.getAddressed();
+    const { cid, bytes } = createEmptyTree({
+      hashers: testHashers,
+    }).root.getAddressed();
     await blockstore.put(cid, bytes);
     return new Prollipop(blockstore, cid, testHasherList);
   };
@@ -104,7 +108,7 @@ describe("database", () => {
 
   it("get throws on a value CID with another codec", async () => {
     const blockstore = new MemoryBlockstore();
-    const tree = createEmptyTree(testHashers);
+    const tree = createEmptyTree({ hashers: testHashers });
     const other = CID.createV1(
       0x71,
       createMultihashDigest(0x00, new Uint8Array([1])),

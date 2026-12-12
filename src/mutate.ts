@@ -297,7 +297,7 @@ const madeBucket = (
   context: Context,
   hashers: TreeHashers,
 ): Bucket => {
-  const mh = hashers.boundaryHasher.code;
+  const mh = hashers.boundary.code;
   const bytes = encode({
     v: BUCKET_VERSION,
     mh,
@@ -310,7 +310,7 @@ const madeBucket = (
     average,
     level,
     entries,
-    { bytes, cid: bucketCid(bytes, hashers.addressHasher) },
+    { bytes, cid: bucketCid(bytes, hashers.bucket) },
     context,
     mh,
   );
@@ -392,7 +392,7 @@ const virtualBucket = (
   entries: Entry[],
   hashers: TreeHashers,
 ): Bucket => {
-  const mh = hashers.boundaryHasher.code;
+  const mh = hashers.boundary.code;
   const bytes = encode({
     v: BUCKET_VERSION,
     mh,
@@ -405,7 +405,7 @@ const virtualBucket = (
     average,
     level,
     entries,
-    { bytes, cid: bucketCid(bytes, hashers.addressHasher) },
+    { bytes, cid: bucketCid(bytes, hashers.bucket) },
     { isTail: true, isHead: true },
     mh,
   );
@@ -570,7 +570,7 @@ async function* rebuildLevel(
   signal?: AbortSignal,
 ): AsyncGenerator<WindowResult, LevelSummary> {
   const isBoundary = memoBoundary(
-    createIsBoundary(hashers.boundaryHasher, average, level),
+    createIsBoundary(hashers.boundary, average, level),
   );
   const summary: LevelSummary = {
     next: [],
@@ -773,11 +773,7 @@ export async function* mutate(
   const diffs: ProllyTreeDiff[] = [];
   const steps = mutateSteps(
     blockstore,
-    {
-      root: tree.root,
-      addressHasher: tree.addressHasher,
-      boundaryHasher: tree.boundaryHasher,
-    },
+    { root: tree.root, hashers: tree.hashers },
     updates,
     options,
   );
@@ -843,7 +839,7 @@ async function* mutateLevels(
       average,
       level,
       reader,
-      tree,
+      tree.hashers,
       options?.signal,
     );
     let step = await run.next();
@@ -878,7 +874,8 @@ async function* mutateLevels(
         newRoot =
           summary.rebuilt === 1
             ? summary.single
-            : (untouched.only?.bucket ?? createEmptyBucket(average, tree));
+            : (untouched.only?.bucket ??
+              createEmptyBucket(average, tree.hashers));
         break;
       }
     }
@@ -895,7 +892,7 @@ async function* mutateLevels(
       const below: Bucket | null = level === rootLevel ? oldRoot : virtual;
       virtual =
         below != null && below.entries.length > 0
-          ? virtualBucket(average, level + 1, upOf([below]), tree)
+          ? virtualBucket(average, level + 1, upOf([below]), tree.hashers)
           : null;
     }
 
@@ -912,7 +909,7 @@ async function* mutateLevels(
     newRoot.level,
     newRoot.entries,
     { isTail: true, isHead: true },
-    tree,
+    tree.hashers,
   );
 
   // the tree became empty: the empty root bucket joins it
@@ -934,7 +931,10 @@ async function* mutateLevels(
         seen.add(d);
         removed.push(node.bucket);
         if (node.bucket.level - 1 > root.level) {
-          pushAll(below, await loadChildren(blockstore, node, tree, options));
+          pushAll(
+            below,
+            await loadChildren(blockstore, node, tree.hashers, options),
+          );
         }
       }
       frontier = below;

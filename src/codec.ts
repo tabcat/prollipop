@@ -60,7 +60,7 @@ const digestLengths = new WeakMap<Hasher, number>();
 const digestLength = (hasher: Hasher): number => {
   let length = digestLengths.get(hasher);
   if (length == null) {
-    length = hasher.digest(new Uint8Array()).length;
+    length = hasher.encode(new Uint8Array()).length;
     digestLengths.set(hasher, length);
   }
   return length;
@@ -68,7 +68,7 @@ const digestLength = (hasher: Hasher): number => {
 
 /**
  * Throws unless every value of a non-leaf bucket is a link to a bucket of
- * the same tree: CIDv1, dag-cbor, the tree's address hash and its digest
+ * the same tree: CIDv1, dag-cbor, the tree's bucket hash and its digest
  * length. Leaf values may be any CID.
  */
 export const validateLinks = (
@@ -77,17 +77,17 @@ export const validateLinks = (
   hashers: TreeHashers,
 ): void => {
   if (level === 0) return;
-  const { addressHasher } = hashers;
-  const length = digestLength(addressHasher);
+  const { bucket } = hashers;
+  const length = digestLength(bucket);
   for (const { val } of entries) {
     if (
       val.version !== 1 ||
       val.code !== cborCode ||
-      val.multihash.code !== addressHasher.code ||
+      val.multihash.code !== bucket.code ||
       val.multihash.digest.length !== length
     ) {
       throw new TypeError(
-        `child link ${val} is not a dag-cbor CIDv1 with the tree's address hash.`,
+        `child link ${val} is not a dag-cbor CIDv1 with the tree's bucket hash.`,
       );
     }
   }
@@ -295,7 +295,7 @@ export function encodeBucket(
     validatePrefixExpected({ average, level }, expected.prefix);
   }
 
-  const mh = hashers.boundaryHasher.code;
+  const mh = hashers.boundary.code;
   if (!isBucket({ v: BUCKET_VERSION, mh, average, level, entries: [] })) {
     throw new TypeError("invalid bucket.");
   }
@@ -303,7 +303,7 @@ export function encodeBucket(
   const encodedEntries = encodeEntries(
     entries,
     context.isHead,
-    createIsBoundary(hashers.boundaryHasher, average, level),
+    createIsBoundary(hashers.boundary, average, level),
     expected?.range,
   );
   validateLinks(entries, level, hashers);
@@ -322,7 +322,7 @@ export function encodeBucket(
 
   const bytes = encode(encodedBucket);
 
-  return { bytes, cid: bucketCid(bytes, hashers.addressHasher) };
+  return { bytes, cid: bucketCid(bytes, hashers.bucket) };
 }
 
 /**
@@ -398,16 +398,16 @@ export function decodeBucket(
   if (
     cid.version !== 1 ||
     cid.code !== cborCode ||
-    cid.multihash.code !== hashers.addressHasher.code
+    cid.multihash.code !== hashers.bucket.code
   ) {
     throw new TypeError(
-      `bucket ${name()} is not a dag-cbor CIDv1 with the tree's address hash.`,
+      `bucket ${name()} is not a dag-cbor CIDv1 with the tree's bucket hash.`,
     );
   }
 
   if (
     compareBytes(
-      hashers.addressHasher.digest(addressed.bytes),
+      hashers.bucket.encode(addressed.bytes),
       cid.multihash.digest,
     ) !== 0
   ) {
@@ -434,9 +434,9 @@ export function decodeBucket(
     throw new TypeError(`invalid bucket ${name()}.`);
   }
 
-  if (decoded.mh !== hashers.boundaryHasher.code) {
+  if (decoded.mh !== hashers.boundary.code) {
     throw new TypeError(
-      `bucket ${name()} boundary hash mismatch: 0x${decoded.mh.toString(16)}, the tree uses 0x${hashers.boundaryHasher.code.toString(16)}.`,
+      `bucket ${name()} boundary hash mismatch: 0x${decoded.mh.toString(16)}, the tree uses 0x${hashers.boundary.code.toString(16)}.`,
     );
   }
 
@@ -472,7 +472,7 @@ export function decodeBucket(
     entries = decodeEntries(
       decoded.entries,
       context.isHead,
-      createIsBoundary(hashers.boundaryHasher, decoded.average, decoded.level),
+      createIsBoundary(hashers.boundary, decoded.average, decoded.level),
       expected?.range,
     );
     validateLinks(entries, decoded.level, hashers);

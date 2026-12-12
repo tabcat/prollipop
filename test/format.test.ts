@@ -1,6 +1,6 @@
 /**
  * The 5.0.0 bucket format: { v: 1, mh, level, average, entries }, with the
- * boundary hash read from `mh` and the address hash from the CID.
+ * boundary hash read from `mh` and the bucket hash from the CID.
  */
 
 import { decode, encode } from "@ipld/dag-cbor";
@@ -26,7 +26,12 @@ import {
   sync,
 } from "../src/index.js";
 import { Entry, Hasher, ProllyTree } from "../src/interface.js";
-import { testHasherList, testHashers } from "./helpers/hashers.js";
+import {
+  sha256,
+  syncHasher,
+  testHasherList,
+  testHashers,
+} from "./helpers/hashers.js";
 import {
   getBytes,
   numberToBytes,
@@ -34,7 +39,7 @@ import {
   valueOf,
 } from "./helpers/utils.js";
 
-const sha512: Hasher = { code: 0x13, digest: (bytes) => nobleSha512(bytes) };
+const sha512: Hasher = syncHasher("sha2-512", 0x13, nobleSha512);
 
 const entries = (n: number): Entry[] =>
   Array.from(
@@ -87,7 +92,7 @@ const storeAs = async (
 describe("bucket format", () => {
   it("writes v 1 and the boundary hash code", async () => {
     const blockstore = new MemoryBlockstore();
-    const tree = createEmptyTree({ ...testHashers, average: 4 });
+    const tree = createEmptyTree({ hashers: testHashers, average: 4 });
     await build(blockstore, tree, 200);
     const root = decode(tree.root.getAddressed().bytes) as Record<
       string,
@@ -108,7 +113,7 @@ describe("bucket format", () => {
 
   it("rejects an unsupported bucket version", async () => {
     const blockstore = new MemoryBlockstore();
-    const tree = createEmptyTree({ ...testHashers, average: 4 });
+    const tree = createEmptyTree({ hashers: testHashers, average: 4 });
     await build(blockstore, tree, 200);
     const root = decode(tree.root.getAddressed().bytes) as Record<
       string,
@@ -137,9 +142,8 @@ describe("bucket format", () => {
   it("names the root when its boundary hasher is missing", async () => {
     const blockstore = new MemoryBlockstore();
     const tree = createEmptyTree({
-      ...testHashers,
+      hashers: { bucket: sha256, boundary: sha512 },
       average: 4,
-      boundaryHasher: sha512,
     });
     await build(blockstore, tree, 50);
     const cid = tree.root.getAddressed().cid;
@@ -154,7 +158,7 @@ describe("bucket format", () => {
 
   it("rejects a bucket whose mh differs from the tree's", async () => {
     const blockstore = new MemoryBlockstore();
-    const tree = createEmptyTree({ ...testHashers, average: 4 });
+    const tree = createEmptyTree({ hashers: testHashers, average: 4 });
     await build(blockstore, tree, 200);
     expect(tree.root.level).toBeGreaterThan(0);
 
@@ -186,11 +190,7 @@ describe("bucket format", () => {
     await a.open();
     await b.open();
     try {
-      const options = {
-        average: 8,
-        addressHasher: sha512,
-        boundaryHasher: sha512,
-      };
+      const options = { average: 8, hashers: sha512 };
       const source = createEmptyTree(options);
       await build(a, source, 3_000);
       expect(source.root.mh).toBe(0x13);
@@ -199,7 +199,7 @@ describe("bucket format", () => {
       const cid = source.root.getAddressed().cid;
       expect(cid.multihash.code).toBe(0x13);
       const reloaded = await loadTree(b, cid, { hashers: [sha512] });
-      expect(reloaded.boundaryHasher).toBe(sha512);
+      expect(reloaded.hashers.boundary).toBe(sha512);
       expect((await readAll(b, reloaded)).map((e) => e.key)).toEqual(
         entries(3_000).map((e) => e.key),
       );
@@ -215,11 +215,10 @@ describe("bucket format", () => {
 
   it("rejects diffing trees with different boundary hashers", async () => {
     const blockstore = new MemoryBlockstore();
-    const left = createEmptyTree({ ...testHashers, average: 8 });
+    const left = createEmptyTree({ hashers: testHashers, average: 8 });
     const right = createEmptyTree({
-      ...testHashers,
+      hashers: { bucket: sha256, boundary: sha512 },
       average: 8,
-      boundaryHasher: sha512,
     });
     await build(blockstore, left, 100);
     await build(blockstore, right, 100);

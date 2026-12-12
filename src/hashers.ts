@@ -4,21 +4,31 @@ import { create as createMultihashDigest } from "multiformats/hashes/digest";
 import type { Hasher } from "./interface.js";
 
 /**
- * The hasher in `hashers` for a multihash code.
+ * The hasher in `hashers` for a multihash code, checked with
+ * {@link validateHasher}.
  */
 export const resolveHasher = (code: number, hashers: Hasher[]): Hasher => {
   const hasher = hashers.find((h) => h.code === code);
   if (hasher == null) {
     throw new Error(`no hasher for multihash code 0x${code.toString(16)}`);
   }
+  validateHasher(hasher);
   return hasher;
 };
 
 /**
- * Throws unless a hasher's code is a multihash code a bucket can carry: an
- * integer from 0 to 2^32 - 1.
+ * Throws unless a hasher hashes synchronously and its code is a multihash
+ * code a bucket can carry: an integer from 0 to 2^32 - 1.
  */
 export const validateHasher = (hasher: Hasher): void => {
+  if (
+    typeof hasher?.encode !== "function" ||
+    !(hasher.encode(new Uint8Array()) instanceof Uint8Array)
+  ) {
+    throw new TypeError(
+      "hasher must be a SyncMultihashHasher: encode must return a Uint8Array.",
+    );
+  }
   if (
     !Number.isInteger(hasher.code) ||
     hasher.code < 0 ||
@@ -36,7 +46,7 @@ export const validateHasher = (hasher: Hasher): void => {
  */
 export const validateBoundaryHasher = (hasher: Hasher): void => {
   validateHasher(hasher);
-  if (hasher.digest(new Uint8Array()).length < 4) {
+  if (hasher.encode(new Uint8Array()).length < 4) {
     throw new RangeError("boundary hasher must yield at least 4 bytes.");
   }
 };
@@ -47,5 +57,5 @@ export const validateBoundaryHasher = (hasher: Hasher): void => {
 export const bucketCid = (bytes: Uint8Array, hasher: Hasher): CID =>
   CID.createV1(
     cborCode,
-    createMultihashDigest(hasher.code, hasher.digest(bytes)),
+    createMultihashDigest(hasher.code, hasher.encode(bytes)),
   );

@@ -301,7 +301,7 @@ const networkRamp = (from: "scratch" | "behind"): Ramp => ({
       let target: ProllyTree;
       let targetStore: OverlayBlockstore["base"];
       if (from === "scratch") {
-        target = createEmptyTree(hashers);
+        target = createEmptyTree({ hashers });
         targetStore = targetTop.store;
         const { cid, bytes } = target.root.getAddressed();
         await targetStore.put(cid, bytes);
@@ -353,7 +353,7 @@ const database: Ramp = {
   async run(step) {
     const puts = step["puts"] as number;
     const tmp = await tempLevel();
-    const tree = createEmptyTree(hashers);
+    const tree = createEmptyTree({ hashers });
     const { cid, bytes } = tree.root.getAddressed();
     await tmp.store.put(cid, bytes);
     const db = new Prollipop(tmp.store, cid, hasherList);

@@ -14,12 +14,14 @@ import type {
 import type { Update } from "../../src/mutate.js";
 
 export const sha256Hasher: Hasher = {
+  name: "sha2-256",
   code: 0x12,
-  digest: (bytes) => sha256(bytes),
+  encode: (bytes) => sha256(bytes),
+  digest: (bytes) => createDigest(0x12, sha256(bytes)),
 };
 export const hashers: TreeHashers = {
-  addressHasher: sha256Hasher,
-  boundaryHasher: sha256Hasher,
+  bucket: sha256Hasher,
+  boundary: sha256Hasher,
 };
 export const hasherList: Hasher[] = [sha256Hasher];
 
@@ -143,7 +145,7 @@ export const buildTree = async (
   n: number,
   options: BuildOptions = {},
 ): Promise<ProllyTree> => {
-  const tree = createEmptyTree({ ...hashers, average: options.average });
+  const tree = createEmptyTree({ hashers, average: options.average });
   const { cid, bytes } = tree.root.getAddressed();
   await blockstore.put(cid, bytes);
   const batch = options.batch ?? n;

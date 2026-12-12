@@ -60,11 +60,10 @@ describe("cursor contract", () => {
         for (const b of levels.flat()) {
           await blockstore.put(b.getAddressed().cid, b.getAddressed().bytes);
         }
-        const tree = new DefaultProllyTree(
-          levels[levels.length - 1]![0]!,
-          sha256Hasher,
-          sha256Hasher,
-        );
+        const tree = new DefaultProllyTree(levels[levels.length - 1]![0]!, {
+          bucket: sha256Hasher,
+          boundary: sha256Hasher,
+        });
 
         for (let L = 0; L < levels.length; L++) {
           const level = levels[L]!;

@@ -20,7 +20,7 @@ const utf8 = new TextEncoder();
 const keyName = (i: number): string => `key-${String(i).padStart(8, "0")}`;
 
 const open = async (store: Blockstore): Promise<Prollipop> => {
-  const tree = createEmptyTree(hashers);
+  const tree = createEmptyTree({ hashers });
   const { cid, bytes } = tree.root.getAddressed();
   await store.put(cid, bytes);
   const value = CID.createV1(0x55, identity.digest(utf8.encode(VALUE)));

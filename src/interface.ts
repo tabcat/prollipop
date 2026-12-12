@@ -1,5 +1,6 @@
 import { Blockstore } from "interface-blockstore";
 import type { CID } from "multiformats/cid";
+import type { SyncMultihashHasher } from "multiformats/hashes/interface";
 
 export type Await<T> = Promise<T> | T;
 
@@ -96,15 +97,10 @@ export interface Context {
 }
 
 /**
- * A synchronous hash function, named by its multihash code.
+ * A synchronous multihash hasher, multiformats' `SyncMultihashHasher`. The
+ * tree reads its `code` and the raw digest `encode` returns.
  */
-export interface Hasher {
-  /**
-   * The multicodec code of the hash function.
-   */
-  readonly code: number;
-  digest(bytes: Uint8Array): Uint8Array;
-}
+export type Hasher = SyncMultihashHasher;
 
 /**
  * The hash functions of a tree. Every bucket of a tree uses the same ones.
@@ -113,15 +109,16 @@ export interface TreeHashers {
   /**
    * Hashes bucket bytes into the multihash of the bucket's CID.
    */
-  readonly addressHasher: Hasher;
+  readonly bucket: Hasher;
   /**
    * Hashes `[level, ...key]` for the closing rule's boundary check.
    */
-  readonly boundaryHasher: Hasher;
+  readonly boundary: Hasher;
 }
 
-export interface ProllyTree extends TreeHashers {
+export interface ProllyTree {
   root: Bucket;
+  readonly hashers: TreeHashers;
 }
 
 /**

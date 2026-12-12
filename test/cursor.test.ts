@@ -44,7 +44,7 @@ describe("cursor", () => {
     it("creates a new cursor instance", () => {
       const cursor = createCursor(blockstore, {
         root: bucket,
-        ...testHashers,
+        hashers: testHashers,
       });
       expect(cursor.currentIndex).to.equal(0);
       expect(cursor.isDone).to.equal(false);
@@ -53,7 +53,7 @@ describe("cursor", () => {
     it("creates a new cursor instance for an empty bucket", () => {
       const cursor = createCursor(blockstore, {
         root: emptyBucket,
-        ...testHashers,
+        hashers: testHashers,
       });
       expect(cursor.currentIndex).to.equal(-1);
       expect(cursor.isDone).to.equal(true);
@@ -159,7 +159,7 @@ describe("cursor", () => {
         it("throws if called on empty bucket", () => {
           const cursor = createCursor(blockstore, {
             root: emptyBucket,
-            ...testHashers,
+            hashers: testHashers,
           });
           expect(() => getCurrentEntry(cursor)).toThrow(
             "there is no current entry.",
@@ -212,7 +212,7 @@ describe("cursor", () => {
       it("wraps cursor writes with check if done", async () => {
         const cursor = createCursor(blockstore, {
           root: emptyBucket,
-          ...testHashers,
+          hashers: testHashers,
         });
 
         expect(cursor.isDone).to.equal(true);
@@ -233,7 +233,7 @@ describe("cursor", () => {
         it("sets cursor to done if last entry on level", async () => {
           const cursor = createCursor(blockstore, {
             root: bucket,
-            ...testHashers,
+            hashers: testHashers,
           });
 
           expect(cursor.currentIndex).to.equal(0);
@@ -477,7 +477,7 @@ describe("cursor", () => {
     it("creates a new cursor state for an empty tree", () => {
       const state = createCursorState(blockstore, {
         root: emptyBucket,
-        ...testHashers,
+        hashers: testHashers,
       });
       expect(state.currentIndex).to.equal(-1);
       expect(state.isDone).to.equal(true);

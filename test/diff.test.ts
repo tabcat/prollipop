@@ -21,7 +21,7 @@ describe("diff", () => {
 
     for await (const d of diff(blockstore, oddTree, {
       root: emptyBucket,
-      ...testHashers,
+      hashers: testHashers,
     })) {
       entries.push(...d.entries);
       for (const [r, a] of d.buckets) {

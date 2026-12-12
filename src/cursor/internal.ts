@@ -83,10 +83,7 @@ export const createCursorState = (
 
   return {
     blockstore,
-    hashers: {
-      addressHasher: tree.addressHasher,
-      boundaryHasher: tree.boundaryHasher,
-    },
+    hashers: tree.hashers,
     currentBuckets,
     currentIndex,
     isDone: currentIndex === -1,

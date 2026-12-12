@@ -12,8 +12,7 @@ export const oddTreeState = buildProllyTree(
   oddTreeEntries,
 );
 
-export const oddTree = new DefaultProllyTree(
-  oddTreeState[0]![0]!,
-  sha256Hasher,
-  sha256Hasher,
-);
+export const oddTree = new DefaultProllyTree(oddTreeState[0]![0]!, {
+  bucket: sha256Hasher,
+  boundary: sha256Hasher,
+});

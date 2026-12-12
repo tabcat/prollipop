@@ -35,7 +35,7 @@ class Flaky extends MemoryBlockstore {
 }
 
 async function build(bs: MemoryBlockstore, n: number, average = 4) {
-  const tree = createEmptyTree({ ...testHashers, average });
+  const tree = createEmptyTree({ hashers: testHashers, average });
   for await (const d of mutate(bs, tree, [
     Array.from({ length: n }, (_, i) => entryOf(i * 2)),
   ]))

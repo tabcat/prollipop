@@ -39,7 +39,7 @@ async function apply(bs: MemoryBlockstore, tree: ProllyTree, u: Update[][]) {
 describe("loads only what it needs", () => {
   it("mutate: point updates load O(height) buckets per window", async () => {
     const bs = new Counting();
-    const tree = createEmptyTree({ ...testHashers, average: 32 });
+    const tree = createEmptyTree({ hashers: testHashers, average: 32 });
     const N = 50_000;
     await apply(bs, tree, [Array.from({ length: N }, (_, i) => entryOf(i, 0))]);
     const height = tree.root.level;
@@ -62,7 +62,7 @@ describe("loads only what it needs", () => {
 
   it("diff: loads only differing buckets", async () => {
     const bs = new Counting();
-    const left = createEmptyTree({ ...testHashers, average: 32 });
+    const left = createEmptyTree({ hashers: testHashers, average: 32 });
     await apply(bs, left, [
       Array.from({ length: 50_000 }, (_, i) => entryOf(i, 0)),
     ]);
@@ -137,7 +137,7 @@ describe("diff rejects a child below its lower range bound", () => {
     const drain = async () => {
       for await (const _ of diff(
         bs,
-        createEmptyTree({ ...testHashers, average }),
+        createEmptyTree({ hashers: testHashers, average }),
         bad,
       )) {
         // drain
@@ -153,7 +153,7 @@ describe("search and range descend once", () => {
   it("load exactly the key's path from a fresh cursor", async () => {
     const { search, range } = await import("../src/index.js");
     const bs = new Counting();
-    const tree = createEmptyTree({ ...testHashers, average: 4 });
+    const tree = createEmptyTree({ hashers: testHashers, average: 4 });
     const N = 3000;
     await apply(bs, tree, [Array.from({ length: N }, (_, i) => entryOf(i, 0))]);
     const height = tree.root.level;

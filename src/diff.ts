@@ -134,8 +134,8 @@ const load = async (
  */
 export const sameSettings = (a: ProllyTree, b: ProllyTree): boolean =>
   a.root.average === b.root.average &&
-  a.addressHasher.code === b.addressHasher.code &&
-  a.boundaryHasher.code === b.boundaryHasher.code;
+  a.hashers.bucket.code === b.hashers.bucket.code &&
+  a.hashers.boundary.code === b.hashers.boundary.code;
 
 const samePlace = (a: Ref, b: Ref): boolean =>
   compareKeys(a.place, b.place) === 0 &&
@@ -253,7 +253,7 @@ export async function* diff(
     throw new Error("Provided trees are not compatible.");
   }
   const rightStore = rightBlockstore ?? blockstore;
-  const hashers: TreeHashers = left;
+  const hashers: TreeHashers = left.hashers;
 
   const level = Math.min(left.root.level, right.root.level);
 

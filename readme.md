@@ -21,6 +21,7 @@ This package implements a modded prolly-tree in Typescript. Most relevant code i
 mods:
 
 <!-- - (number, uint8array) tuples for keys -->
+
 - right-side backbone
 - key-defined boundaries instead of rolling-hash
 - closing rule: a boundary closes its bucket only if the previous key is not a boundary, so every bucket but a level's last has at least two entries and every tree has a root
@@ -36,17 +37,26 @@ bucket bytes are canonical, and diffs are exact.
 
 Requires blockstores implementing interface-blockstore v7 (Helia 7+, blockstore-level 4+, blockstore-core 7+). Trees written by 4.0.0 do not load; rebuild them from their entries. Values are CIDs (use identity CIDs for small inline values), and every link in a bucket is a dag-cbor CID link, so IPLD tools see the whole tree.
 
-prollipop ships no hash implementation. Trees take their hashers as parameters, a multihash code and a synchronous digest function, for example sha2-256 from `@noble/hashes`:
+prollipop ships no hash implementation. Trees take their hashers as parameters: multiformats `SyncMultihashHasher`s, which hash synchronously. One hasher can do both jobs, or pass `{ bucket, boundary }` to hash bucket CIDs and keys for the closing rule with different functions. For example sha2-256 from `@noble/hashes`:
 
 ```ts
 import { sha256 } from "@noble/hashes/sha2.js";
+import type { SyncMultihashHasher } from "multiformats/hashes/interface";
+import { create } from "multiformats/hashes/digest";
 import { createEmptyTree, loadTree } from "prollipop";
 
-const hasher = { code: 0x12, digest: (bytes: Uint8Array) => sha256(bytes) };
-const tree = createEmptyTree({ addressHasher: hasher, boundaryHasher: hasher });
+const hasher: SyncMultihashHasher<0x12> = {
+  name: "sha2-256",
+  code: 0x12,
+  encode: (bytes) => sha256(bytes),
+  digest: (bytes) => create(0x12, sha256(bytes)),
+};
+const tree = createEmptyTree({ hashers: hasher });
 // later
 const loaded = await loadTree(blockstore, root, { hashers: [hasher] });
 ```
+
+multiformats' own `sha256` is not one: in browsers it hashes asynchronously.
 
 ## Build
 
@@ -99,5 +109,3 @@ As you can see from the list below, a lot of ideas have been stolen from the [Do
 - https://github.com/canvasxyz/okra?tab=readme-ov-file#design
 - https://github.com/ipld/ipld/blob/prolly-trees/specs/advanced-data-layouts/prollytree/spec.md
 - https://github.com/mikeal/prolly-trees
-
-

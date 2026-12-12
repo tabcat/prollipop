@@ -83,9 +83,11 @@ export const emptyBucket = new DefaultBucket(
 );
 export const emptyContext = context;
 
-export const emptyTree = new DefaultProllyTree(
-  emptyBucket,
-  sha256Hasher,
-  sha256Hasher,
-);
-export const tree = new DefaultProllyTree(bucket, sha256Hasher, sha256Hasher);
+export const emptyTree = new DefaultProllyTree(emptyBucket, {
+  bucket: sha256Hasher,
+  boundary: sha256Hasher,
+});
+export const tree = new DefaultProllyTree(bucket, {
+  bucket: sha256Hasher,
+  boundary: sha256Hasher,
+});

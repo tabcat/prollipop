@@ -4,8 +4,8 @@ import {
   Bucket,
   Context,
   Entry,
-  Hasher,
   ProllyTree,
+  TreeHashers,
 } from "./interface.js";
 
 export class DefaultEntry implements Entry {
@@ -44,7 +44,6 @@ export class DefaultBucket implements Bucket {
 export class DefaultProllyTree implements ProllyTree {
   constructor(
     public root: Bucket,
-    readonly addressHasher: Hasher,
-    readonly boundaryHasher: Hasher,
+    readonly hashers: TreeHashers,
   ) {}
 }

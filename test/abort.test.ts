@@ -52,7 +52,7 @@ class Deaf extends MemoryBlockstore {}
 
 async function build(ids: number[], average = 4) {
   const blockstore = new Watched();
-  const tree = createEmptyTree({ ...testHashers, average });
+  const tree = createEmptyTree({ hashers: testHashers, average });
   for await (const d of mutate(blockstore, tree, [
     ids.map((i) => entryOf(i, 0)),
   ])) {
@@ -175,7 +175,7 @@ describe("abort signals", () => {
     await drain(
       sync(
         local,
-        createEmptyTree({ ...testHashers, average: 4 }),
+        createEmptyTree({ hashers: testHashers, average: 4 }),
         other,
         blockstore,
         {

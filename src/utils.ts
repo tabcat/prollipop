@@ -84,7 +84,7 @@ export const createBucket = (
     entries,
     addressed,
     context,
-    hashers.boundaryHasher.code,
+    hashers.boundary.code,
   );
 };
 
@@ -151,14 +151,14 @@ export async function loadBucket(
  *
  * @param blockstore
  * @param cid - the root bucket's CID
- * @param addressHasher - the hasher of the CID's multihash
+ * @param bucketHasher - the hasher of the CID's multihash
  * @param resolve - the hasher for a multihash code
  * @param options - an abort signal, passed to the blockstore read
  */
 export async function loadRootBucket(
   blockstore: Blockfetcher,
   cid: CID,
-  addressHasher: Hasher,
+  bucketHasher: Hasher,
   resolve: (code: number) => Hasher,
   options?: AbortOptions,
 ): Promise<[Bucket, TreeHashers]> {
@@ -169,7 +169,7 @@ export async function loadRootBucket(
   } catch {
     // decodeBucket names the bucket when its bytes are not DAG-CBOR
   }
-  let boundaryHasher = addressHasher;
+  let boundaryHasher = bucketHasher;
   const { v, mh } = fields ?? {};
   // otherwise decodeBucket rejects the bucket with its own error (an
   // unsupported version, or an invalid bucket)
@@ -184,7 +184,10 @@ export async function loadRootBucket(
     }
     validateBoundaryHasher(boundaryHasher);
   }
-  const hashers: TreeHashers = { addressHasher, boundaryHasher };
+  const hashers: TreeHashers = {
+    bucket: bucketHasher,
+    boundary: boundaryHasher,
+  };
   const bucket = decodeBucket(
     { bytes, cid },
     { isTail: true, isHead: true },

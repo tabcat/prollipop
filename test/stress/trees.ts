@@ -67,7 +67,10 @@ for (const [name, ids] of Array.from(Object.entries(namedTreeIds))) {
   const entries = createProllyTreeEntries(ids);
   const state = buildProllyTree(blockstore, average, entries);
   const buckets = state.flat().sort(compareBuckets);
-  const tree = new DefaultProllyTree(state[0]![0]!, sha256Hasher, sha256Hasher);
+  const tree = new DefaultProllyTree(state[0]![0]!, {
+    bucket: sha256Hasher,
+    boundary: sha256Hasher,
+  });
 
   trees.set(name, { tree, state, buckets, entries, ids });
 }

@@ -75,10 +75,10 @@ describe("LevelDB blockstores", () => {
 
   it("mutates, syncs and reloads with LevelDB stores", async () => {
     const ids = Array.from({ length: 5_000 }, (_, i) => i);
-    const source = createEmptyTree({ ...testHashers, average: 32 });
+    const source = createEmptyTree({ hashers: testHashers, average: 32 });
     await apply(a, source, ids.map(entryOf));
 
-    const target = createEmptyTree({ ...testHashers, average: 32 });
+    const target = createEmptyTree({ hashers: testHashers, average: 32 });
     for await (const _ of sync(b, target, source, a)) {
       // drain
     }

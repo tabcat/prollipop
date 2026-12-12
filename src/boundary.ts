@@ -54,7 +54,7 @@ export const createIsBoundary: CreateIsBoundary = (
 
     bytes.set(key, 1);
 
-    const digest = hasher.digest(bytes);
+    const digest = hasher.encode(bytes);
 
     return (
       new DataView(digest.buffer, digest.byteOffset, 4).getUint32(0) < limit

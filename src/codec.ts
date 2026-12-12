@@ -378,6 +378,8 @@ const isCanonicalHeader = (
 /**
  * Decodes a bucket and validates bucket shape and entries length based on context.
  * Optionally compares prefix to an expected prefix and entries to an expected range.
+ * The bytes are trusted to match the CID and are not hashed; every key is
+ * still checked against the closing rule.
  *
  * @param addressed
  * @param context
@@ -405,14 +407,8 @@ export function decodeBucket(
     );
   }
 
-  if (
-    compareBytes(
-      hashers.bucket.encode(addressed.bytes),
-      cid.multihash.digest,
-    ) !== 0
-  ) {
-    throw new TypeError(`bucket bytes do not match digest ${name()}.`);
-  }
+  // blockstores are trusted to return the bytes their CIDs address, so the
+  // bytes are not hashed again here; the boundary checks below still run
 
   let decoded: unknown;
   try {

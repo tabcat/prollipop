@@ -51,6 +51,8 @@ const loaded = await loadTree(blockstore, root, { hashers: [hasher] });
 
 multiformats' own `sha256` does not fit: in browsers it hashes asynchronously.
 
+Blockstores are trusted: the bytes a blockstore returns for a CID are taken to be the bytes the CID addresses, and are not hashed again on read. Helia's blockstore verifies blocks fetched from the network, and prollipop hashes every bucket it writes. Bucket structure and the closing rule are still checked on every read. If a blockstore you pass to `loadTree`, `diff`, `sync` or `merge` does not verify blocks (a raw network fetcher, for example), wrap it in one that does.
+
 ## Build
 
 `pnpm install && pnpm build`

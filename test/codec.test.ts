@@ -478,15 +478,15 @@ describe("codec", () => {
       ).toThrow("invalid bucket");
     });
 
-    it("throws when the digest does not match the bytes", () => {
+    it("trusts that the bytes match the CID", () => {
+      // blockstores are trusted, so a CID for other bytes is not caught here
       const context = { isTail: false, isHead: true };
-      expect(() =>
-        decodeBucket(
-          { bytes: addressed.bytes, cid: sha256Cid(sha256(noBytes)) },
-          context,
-          testHashers,
-        ),
-      ).toThrow("bucket bytes do not match digest");
+      const decoded = decodeBucket(
+        { bytes: addressed.bytes, cid: sha256Cid(sha256(noBytes)) },
+        context,
+        testHashers,
+      );
+      expect(decoded.entries).toEqual(bucket.entries);
     });
 
     // cbor helpers for hand-built, non-canonical encodings

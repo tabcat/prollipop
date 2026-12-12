@@ -230,6 +230,12 @@ interface SideRef {
  * bucket can change them. Concatenated, the entry diffs are in key order;
  * bucket diffs are sorted within each yield.
  *
+ * Blockstores are trusted: the bytes a blockstore returns for a CID are
+ * taken to be the bytes the CID addresses and are not hashed again. Bucket
+ * structure and the closing rule are always checked. Wrap a blockstore that
+ * does not verify blocks (a raw network fetcher, for example) in one that
+ * does.
+ *
  * @param blockstore - holds the left tree's buckets
  * @param left
  * @param right

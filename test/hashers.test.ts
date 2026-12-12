@@ -211,6 +211,35 @@ describe("per-tree hashers", () => {
     );
   });
 
+  it("reads trust the blockstore: bucket bytes are not hashed, keys are", async () => {
+    const a = new MemoryBlockstore();
+    const tree = createEmptyTree({
+      hashers: { bucket: sha256, boundary: sha512 },
+      average: 8,
+    });
+    await build(a, tree);
+
+    const calls = { bucket: 0, boundary: 0 };
+    const counting = (h: Hasher, name: keyof typeof calls): Hasher => ({
+      code: h.code,
+      encode: (b) => {
+        // validateHasher hashes an empty input once per hasher
+        if (b.length > 0) calls[name]++;
+        return h.encode(b);
+      },
+    });
+    const loaded = await loadTree(a, tree.root.getAddressed().cid, {
+      hashers: [counting(sha256, "bucket"), counting(sha512, "boundary")],
+    });
+    let n = 0;
+    for await (const batch of range(a, loaded, ["MIN_KEY", "MAX_KEY"])) {
+      n += batch.length;
+    }
+    expect(n).toBe(ids.length);
+    expect(calls.bucket).toBe(0);
+    expect(calls.boundary).toBeGreaterThanOrEqual(ids.length);
+  });
+
   it("loadTree has no built-in hasher", async () => {
     const a = new MemoryBlockstore();
     const tree = createEmptyTree({ hashers: testHashers });

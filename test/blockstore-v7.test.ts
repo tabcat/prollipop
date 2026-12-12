@@ -100,7 +100,7 @@ describe("interface-blockstore v7", () => {
     };
     await expect(
       loadTree(empty, root, { hashers: testHasherList }),
-    ).rejects.toThrow(`bucket bytes do not match digest ${root}.`);
+    ).rejects.toThrow(`bucket ${root} is not valid DAG-CBOR.`);
   });
 
   it("rejects with the signal's reason when aborted during a pending get", async () => {

@@ -111,6 +111,12 @@ export interface LoadTreeOptions extends AbortOptions {
 /**
  * Loads a prolly-tree from the provided blockstore.
  *
+ * Blockstores are trusted: the bytes a blockstore returns for a CID are
+ * taken to be the bytes the CID addresses and are not hashed again. Bucket
+ * structure and the closing rule are always checked. Wrap a blockstore that
+ * does not verify blocks (a raw network fetcher, for example) in one that
+ * does.
+ *
  * @param blockstore
  * @param root - the cid of the root bucket of the prolly-tree
  * @param options - the hashers the tree needs, and an abort signal
@@ -260,6 +266,8 @@ export async function* range(
  * If both trees have an entry at the same key and a `choose` function was provided,
  * then the entry from the source tree may also be added to target.
  *
+ * Both blockstores are trusted, as for {@link loadTree}.
+ *
  * @param blockstore - target blockstore
  * @param target - Prolly-tree to merge source into
  * @param source - Prolly-tree to merge into target
@@ -314,6 +322,8 @@ export async function* merge(
  * Any changes in target but not in source will be removed.
  * Any changes in source but not in target will be added.
  * Under the hood it uses the `diff` function to fetch all the remote buckets.
+ *
+ * Both blockstores are trusted, as for {@link loadTree}.
  *
  * @param blockstore
  * @param target

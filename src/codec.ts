@@ -378,8 +378,9 @@ const isCanonicalHeader = (
 /**
  * Decodes a bucket and validates bucket shape and entries length based on context.
  * Optionally compares prefix to an expected prefix and entries to an expected range.
- * The bytes are trusted to match the CID and are not hashed; every key is
- * still checked against the closing rule.
+ * The bytes are trusted to match the CID (blocks are verified before they
+ * are written to a blockstore) and are not hashed; every key is still
+ * checked against the closing rule.
  *
  * @param addressed
  * @param context
@@ -407,8 +408,9 @@ export function decodeBucket(
     );
   }
 
-  // blockstores are trusted to return the bytes their CIDs address, so the
-  // bytes are not hashed again here; the boundary checks below still run
+  // blocks are verified against their CIDs before they are written to a
+  // blockstore, so the bytes are not hashed again here; the boundary checks
+  // below still run
 
   let decoded: unknown;
   try {

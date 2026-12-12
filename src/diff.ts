@@ -230,11 +230,11 @@ interface SideRef {
  * bucket can change them. Concatenated, the entry diffs are in key order;
  * bucket diffs are sorted within each yield.
  *
- * Blockstores are trusted: the bytes a blockstore returns for a CID are
- * taken to be the bytes the CID addresses and are not hashed again. Bucket
- * structure and the closing rule are always checked. Wrap a blockstore that
- * does not verify blocks (a raw network fetcher, for example) in one that
- * does.
+ * Blockstores are trusted: every block in a blockstore is expected to have
+ * been verified against its CID before it was written (Helia verifies blocks
+ * from the network, and prollipop hashes the buckets it builds), so reads do
+ * not hash bucket bytes again. Bucket structure and the closing rule are
+ * always checked.
  *
  * @param blockstore - holds the left tree's buckets
  * @param left

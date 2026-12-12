@@ -6,8 +6,7 @@
     "src/cursor/index.ts",
     "src/impls.ts",
     "src/interface.ts",
-    "src/utils.ts",
-    "src/database.ts"
+    "src/utils.ts"
   ],
   "treatValidationWarningsAsErrors": true,
   "validation": {

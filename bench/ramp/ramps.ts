@@ -8,7 +8,6 @@
 import { MemoryBlockstore } from "blockstore-core/memory";
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { Prollipop } from "../../src/database.js";
 import {
   cloneTree,
   createEmptyTree,
@@ -25,7 +24,6 @@ import {
   applyAll,
   buildTree,
   edits,
-  hasherList,
   hashers,
   keyOf,
   rng,
@@ -348,36 +346,6 @@ const networkRamp = (from: "scratch" | "behind"): Ramp => ({
   },
 });
 
-const database: Ramp = {
-  steps: [100, 1_000, 10_000, 100_000].map((puts) => ({ puts })),
-  async run(step) {
-    const puts = step["puts"] as number;
-    const tmp = await tempLevel();
-    const tree = createEmptyTree({ hashers });
-    const { cid, bytes } = tree.root.getAddressed();
-    await tmp.store.put(cid, bytes);
-    const db = new Prollipop(tmp.store, cid, hasherList);
-    const value = "v".repeat(32);
-    const name = (i: number) => `key-${String(i).padStart(8, "0")}`;
-    // keys in a seeded random order, as an application writes them
-    const random = rng(17);
-    const order = Array.from({ length: puts }, (_, i) => i);
-    for (let i = order.length - 1; i > 0; i--) {
-      const j = Math.floor(random() * (i + 1));
-      [order[i], order[j]] = [order[j]!, order[i]!];
-    }
-    const { value: _, ...op } = await operation(async () => {
-      for (const i of order) await db.put(name(i), value);
-    });
-    const [get100Ms] = await timed(async () => {
-      for (let i = 0; i < 100; i++) await db.get(name(order[i]!));
-    });
-    const result = { ...op, perPutUs: (op.ms * 1000) / puts, get100Ms };
-    await tmp.close();
-    return result;
-  },
-};
-
 export const ramps: Record<string, Ramp> = {
   "tree-size": treeSize,
   average,
@@ -387,7 +355,6 @@ export const ramps: Record<string, Ramp> = {
   "batch-mixed": batchRamp("mixed"),
   "batch-clustered": batchRamp("clustered"),
   "diff-distance": diffDistance,
-  database,
   "network-behind": networkRamp("behind"),
   "network-scratch": networkRamp("scratch"),
 };

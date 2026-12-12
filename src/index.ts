@@ -265,8 +265,8 @@ export async function* range(
  * If a key does not exist in target then it is added from source into target.
  * If both trees have an entry at the same key and a `choose` function was provided,
  * then the entry from the source tree may also be added to target.
- * The target's diffs are yielded as {@link mutate} yields them: in the same
- * order, and removed buckets must not be deleted until the merge is done.
+ * The target's diffs are yielded as {@link mutate} yields them; see it for
+ * when buckets may be deleted.
  *
  * Both blockstores are trusted, as for {@link loadTree}.
  *

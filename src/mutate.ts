@@ -746,26 +746,22 @@ async function countUntouched(
 }
 
 /**
- * Applies updates to a tree and yields the entry and bucket diffs as they are
- * found, in this order:
- *
- * 1. level 0, one yield per window in key order, with the window's entry
- *    diffs (in key order) and bucket diffs;
- * 2. each level above, bottom up, one yield per window in key order, with
- *    bucket diffs only;
- * 3. last, if the root changes level or the tree becomes empty: the old
- *    buckets above the new root, and the empty root bucket.
- *
- * Bucket diffs within a yield are sorted. Every bucket diff is final: a
- * removed bucket is not in the new tree and an added bucket is new to it.
+ * Applies updates to a tree and yields the entry and bucket diffs as soon as
+ * they are ready: each window's diffs once the window is rebuilt, and the
+ * root's changes at the end. Concatenated, the entry diffs are in key order.
+ * Every bucket diff is final: a removed bucket is not in the new tree and an
+ * added bucket is new to it. How diffs are grouped into yields, and the order
+ * of bucket diffs across yields, are not part of the API.
  *
  * The tree's root is set to the new root after the last diff is yielded:
  * read every diff, since stopping early leaves `tree.root` at the old root.
- * Store added buckets as they arrive, but do not delete removed buckets from
- * the blockstore until `mutate` is done: later windows still read the old
- * tree. If `mutate` throws (bad input or an abort), `tree.root` stays at the
- * old root and the diffs already yielded describe a mutation that did not
- * happen: added buckets are then unused, and no removed bucket may be deleted.
+ * Store added buckets as they arrive. Do not delete removed buckets while
+ * `mutate` runs, since later windows still read the old tree; better, never
+ * delete buckets directly, but pin the roots you keep and let garbage
+ * collection remove the rest. If `mutate` throws (bad input or an abort),
+ * `tree.root` stays at the old root, and buckets already yielded as added
+ * are not part of any tree: cleaning them up is the caller's job, best left
+ * to the same garbage collection.
  *
  * Updates must be sorted by key with at most one update per key, across all
  * the provided arrays. They are read as they arrive.

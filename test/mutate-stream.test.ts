@@ -1,7 +1,9 @@
 /**
- * mutate yields each window's diffs as soon as the window is rebuilt, in the
- * documented order: level 0 windows in key order, then each level above in
- * key order, then the root changes.
+ * mutate yields each window's diffs as soon as the window is rebuilt. The API
+ * promises entry diffs in key order and final bucket diffs; the yield order
+ * checked here (level 0 windows in key order, then each level above in key
+ * order, then the root changes) is not part of the API, and is pinned only so
+ * a change to it is noticed.
  */
 import { MemoryBlockstore } from "blockstore-core/memory";
 import { describe, expect, it } from "vitest";

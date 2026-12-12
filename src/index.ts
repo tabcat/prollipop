@@ -1,5 +1,4 @@
 import { pairwiseTraversal } from "@tabcat/sorted-sets/util";
-import { Blockstore } from "interface-blockstore";
 import { CID } from "multiformats/cid";
 import { ensureSortedKeysIterable, findUpperBound } from "./common.js";
 import { compareBytes, compareKeys } from "./compare.js";
@@ -21,8 +20,9 @@ import { DefaultProllyTree } from "./impls.js";
 import {
   AbortOptions,
   AwaitIterable,
-  Blockfetcher,
   Bucket,
+  BucketFetcher,
+  BucketStore,
   Entry,
   Hasher,
   Hashers,
@@ -32,6 +32,7 @@ import {
   TreeHashers,
 } from "./interface.js";
 import { mutate } from "./mutate.js";
+import { createBucketFetcher, createBucketStore } from "./store.js";
 import {
   createEmptyBucket,
   getBucketBoundary,
@@ -47,9 +48,17 @@ export type {
   EntryDiff,
   ProllyTreeDiff,
 } from "./diff.js";
-export type { Hasher, Hashers, TreeHashers } from "./interface.js";
+export type {
+  BucketFetcher,
+  BucketStore,
+  DecodedBucket,
+  Hasher,
+  HasherResolver,
+  Hashers,
+  TreeHashers,
+} from "./interface.js";
 export type { Update } from "./mutate.js";
-export { diff, mutate };
+export { createBucketFetcher, createBucketStore, diff, mutate };
 
 /**
  * Options for {@link createEmptyTree}.
@@ -109,21 +118,20 @@ export interface LoadTreeOptions extends AbortOptions {
 }
 
 /**
- * Loads a prolly-tree from the provided blockstore.
+ * Loads a prolly-tree from a bucket store.
  *
- * Blockstores are trusted: every block in a blockstore is expected to have
- * been verified against its CID before it was written (Helia verifies blocks
- * from the network, and prollipop hashes the buckets it builds), so reads do
- * not hash bucket bytes again. Bucket structure and the closing rule are
- * always checked.
+ * Bucket stores are trusted to return checked buckets (see
+ * {@link BucketFetcher}); the default ones, from {@link createBucketStore},
+ * trust their blockstore's blocks to have been verified before they were
+ * written. Every loaded bucket is checked against its place in the tree.
  *
- * @param blockstore
+ * @param store
  * @param root - the cid of the root bucket of the prolly-tree
  * @param options - the hashers the tree needs, and an abort signal
  * @returns
  */
 export async function loadTree(
-  blockstore: Blockfetcher,
+  store: BucketFetcher,
   root: CID,
   options: LoadTreeOptions,
 ): Promise<ProllyTree> {
@@ -133,7 +141,7 @@ export async function loadTree(
   }
   const resolve = (code: number) => resolveHasher(code, hashers);
   const [bucket, treeHashers] = await loadRootBucket(
-    blockstore,
+    store,
     root,
     resolve(root.multihash.code),
     resolve,
@@ -158,19 +166,19 @@ export function cloneTree(tree: ProllyTree): ProllyTree {
 /**
  * Search the tree for entries.
  *
- * @param blockstore - blockstore to use to fetch buckets
+ * @param store - holds the tree's buckets
  * @param tree - ProllyTree to search
  * @param keys - Keys used to search for associated value
  *
  * @returns Associated Entry if found, otherwise returns a key.
  */
 export async function* search(
-  blockstore: Blockfetcher,
+  store: BucketFetcher,
   tree: ProllyTree,
   keys: AwaitIterable<KeyLike[]>,
   options?: AbortOptions,
 ): AsyncIterable<KeyLike[]> {
-  const cursor = createCursor(blockstore, tree, options);
+  const cursor = createCursor(store, tree, options);
   let results: KeyLike[] = [];
 
   for await (let k of ensureSortedKeysIterable(keys)) {
@@ -223,18 +231,18 @@ export async function* search(
 /**
  * Read a range of entries from the tree.
  *
- * @param blockstore
+ * @param store
  * @param tree
  * @param range - start (inclusive) and end (exclusive) of key range to read.
  */
 export async function* range(
-  blockstore: Blockstore,
+  store: BucketFetcher,
   tree: ProllyTree,
   range: KeyRange,
   options?: AbortOptions,
 ): AsyncIterable<Entry[]> {
   options?.signal?.throwIfAborted();
-  const cursor = createCursor(blockstore, tree, options);
+  const cursor = createCursor(store, tree, options);
   await skipToKey(cursor, range[0], 0);
 
   let bucket: Bucket;
@@ -268,20 +276,20 @@ export async function* range(
  * The target's diffs are yielded as {@link mutate} yields them; see it for
  * when buckets may be deleted.
  *
- * Both blockstores are trusted, as for {@link loadTree}.
+ * Both stores are trusted, as for {@link loadTree}.
  *
- * @param blockstore - target blockstore
+ * @param store - holds the target's buckets
  * @param target - Prolly-tree to merge source into
  * @param source - Prolly-tree to merge into target
- * @param remoteBlockstore - source blockstore
+ * @param remoteStore - holds the source's buckets (defaults to `store`)
  * @param choose - Chooses between two entries. Must return one of the provided entry instances.
  * @param options - an abort signal, and the most loads in flight while diffing
  */
 export async function* merge(
-  blockstore: Blockfetcher,
+  store: BucketFetcher,
   target: ProllyTree,
   source: ProllyTree,
-  remoteBlockstore?: Blockfetcher,
+  remoteStore?: BucketFetcher,
   choose?: (a: Entry, b: Entry) => Entry,
   options?: DiffOptions,
 ): AsyncIterable<ProllyTreeDiff> {
@@ -289,14 +297,14 @@ export async function* merge(
     throw new Error("Provided trees are not compatible.");
   }
 
-  remoteBlockstore = remoteBlockstore ?? blockstore;
+  remoteStore = remoteStore ?? store;
 
   async function* getDifferentEntries() {
     for await (const { entries } of diff(
-      blockstore,
+      store,
       target,
       source,
-      remoteBlockstore,
+      remoteStore,
       options,
     )) {
       const add: Entry[] = [];
@@ -316,7 +324,7 @@ export async function* merge(
     }
   }
 
-  yield* mutate(blockstore, target, getDifferentEntries(), options);
+  yield* mutate(store, target, getDifferentEntries(), options);
 }
 
 /**
@@ -325,30 +333,31 @@ export async function* merge(
  * Any changes in source but not in target will be added.
  * Under the hood it uses the `diff` function to fetch all the remote buckets.
  *
- * Both blockstores are trusted, as for {@link loadTree}.
+ * Both stores are trusted, as for {@link loadTree}.
  *
- * @param blockstore
+ * @param store - holds the target's buckets; the source's new buckets are
+ * written to it
  * @param target
  * @param source
- * @param remoteBlockstore
+ * @param remoteStore - holds the source's buckets (defaults to `store`)
  * @param options - an abort signal, and the most loads in flight while
  * diffing (each yield also writes at most that many buckets)
  * @returns
  */
 export async function* sync(
-  blockstore: Blockstore,
+  store: BucketStore,
   target: ProllyTree,
   source: ProllyTree,
-  remoteBlockstore?: Blockstore,
+  remoteStore?: BucketFetcher,
   options?: DiffOptions,
 ): AsyncIterable<CID[]> {
-  remoteBlockstore = remoteBlockstore ?? blockstore;
+  remoteStore = remoteStore ?? store;
 
   for await (const { buckets } of diff(
-    blockstore,
+    store,
     target,
     source,
-    remoteBlockstore,
+    remoteStore,
     options,
   )) {
     const added = buckets.flatMap(([_, s]) => (s != null ? [s] : []));
@@ -356,23 +365,16 @@ export async function* sync(
     // leaves no write running unobserved
     const missing: Bucket[] = [];
     for (const s of added) {
-      const cid = s.getAddressed().cid;
-      // has() may return a promise (networked and on-disk blockstores)
-      if (!(await blockstore.has(cid, storeOptions(options)))) {
+      if (!(await store.has(s.getAddressed().cid, storeOptions(options)))) {
         missing.push(s);
       }
     }
 
     if (missing.length > 0) {
-      yield await Promise.all(
-        missing.map((s) =>
-          blockstore.put(
-            s.getAddressed().cid,
-            s.getAddressed().bytes,
-            storeOptions(options),
-          ),
-        ),
+      await Promise.all(
+        missing.map((s) => store.put(s, storeOptions(options))),
       );
+      yield missing.map((s) => s.getAddressed().cid);
     }
   }
 

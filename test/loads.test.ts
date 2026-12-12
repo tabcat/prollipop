@@ -17,6 +17,7 @@ import {
   testHasherList,
   testHashers,
 } from "./helpers/hashers.js";
+import { storeOf } from "./helpers/store.js";
 import { numberToBytes, sha256Cid, valueOf } from "./helpers/utils.js";
 
 const entryOf = (k: number, v: number) =>
@@ -31,7 +32,7 @@ class Counting extends MemoryBlockstore {
 }
 
 async function apply(bs: MemoryBlockstore, tree: ProllyTree, u: Update[][]) {
-  for await (const d of mutate(bs, tree, u))
+  for await (const d of mutate(storeOf(bs), tree, u))
     for (const [, a] of d.buckets)
       if (a) await bs.put(a.getAddressed().cid, a.getAddressed().bytes);
 }
@@ -69,7 +70,7 @@ describe("loads only what it needs", () => {
     const right = cloneTree(left);
     await apply(bs, right, [[entryOf(25_000, 1)]]);
     bs.gets = 0;
-    for await (const _ of diff(bs, left, right)) {
+    for await (const _ of diff(storeOf(bs), left, right)) {
       // drain
     }
     expect(bs.gets).toBeLessThanOrEqual(2 * left.root.level + 4);
@@ -131,12 +132,12 @@ describe("diff rejects a child below its lower range bound", () => {
       ],
     });
     await store(rootBytes);
-    const bad = await loadTree(bs, sha256Cid(sha256(rootBytes)), {
+    const bad = await loadTree(storeOf(bs), sha256Cid(sha256(rootBytes)), {
       hashers: testHasherList,
     });
     const drain = async () => {
       for await (const _ of diff(
-        bs,
+        storeOf(bs),
         createEmptyTree({ hashers: testHashers, average }),
         bad,
       )) {
@@ -160,12 +161,12 @@ describe("search and range descend once", () => {
     expect(height).toBeGreaterThan(2);
     for (const k of [N / 2, N - 3, 7]) {
       bs.gets = 0;
-      for await (const _ of search(bs, tree, [[numberToBytes(k)]]));
+      for await (const _ of search(storeOf(bs), tree, [[numberToBytes(k)]]));
       // the root is in memory: one load per level below it
       expect(bs.gets, `search ${k}`).toBe(height);
       bs.gets = 0;
       const out: number[] = [];
-      for await (const es of range(bs, tree, [
+      for await (const es of range(storeOf(bs), tree, [
         numberToBytes(k),
         numberToBytes(k + 1),
       ]))

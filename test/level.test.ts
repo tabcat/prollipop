@@ -21,6 +21,7 @@ import {
 import { Entry, ProllyTree } from "../src/interface.js";
 import { Update } from "../src/mutate.js";
 import { testHasherList, testHashers } from "./helpers/hashers.js";
+import { storeOf } from "./helpers/store.js";
 import { numberToBytes, valueOf } from "./helpers/utils.js";
 
 const entryOf = (k: number): Entry =>
@@ -33,7 +34,9 @@ const apply = async (
   tree: ProllyTree,
   updates: Update[],
 ): Promise<void> => {
-  for await (const { buckets } of mutate(blockstore, tree, [updates])) {
+  for await (const { buckets } of mutate(storeOf(blockstore), tree, [
+    updates,
+  ])) {
     for (const [, added] of buckets) {
       if (added != null) {
         const { cid, bytes } = added.getAddressed();
@@ -48,7 +51,10 @@ const readAll = async (
   tree: ProllyTree,
 ): Promise<Entry[]> => {
   const entries: Entry[] = [];
-  for await (const batch of range(blockstore, tree, ["MIN_KEY", "MAX_KEY"])) {
+  for await (const batch of range(storeOf(blockstore), tree, [
+    "MIN_KEY",
+    "MAX_KEY",
+  ])) {
     entries.push(...batch);
   }
   return entries;
@@ -79,10 +85,10 @@ describe("LevelDB blockstores", () => {
     await apply(a, source, ids.map(entryOf));
 
     const target = createEmptyTree({ hashers: testHashers, average: 32 });
-    for await (const _ of sync(b, target, source, a)) {
+    for await (const _ of sync(storeOf(b), target, source, storeOf(a))) {
       // drain
     }
-    const reloaded = await loadTree(b, rootCid(source), {
+    const reloaded = await loadTree(storeOf(b), rootCid(source), {
       hashers: testHasherList,
     });
     expect((await readAll(b, reloaded)).map((e) => e.key)).toEqual(
@@ -96,11 +102,11 @@ describe("LevelDB blockstores", () => {
       removed.map((i) => numberToBytes(i)),
     );
     const synced = cloneTree(reloaded);
-    for await (const _ of sync(b, synced, source, a)) {
+    for await (const _ of sync(storeOf(b), synced, source, storeOf(a))) {
       // drain
     }
     expect(rootCid(synced)).toEqual(rootCid(source));
-    const again = await loadTree(b, rootCid(synced), {
+    const again = await loadTree(storeOf(b), rootCid(synced), {
       hashers: testHasherList,
     });
     expect((await readAll(b, again)).length).toBe(ids.length - removed.length);

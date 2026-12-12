@@ -18,14 +18,16 @@ import { CID } from "multiformats/cid";
 import { IsBoundary, closes, createIsBoundary } from "./boundary.js";
 import { compareBytes, compareKeys } from "./compare.js";
 import { BUCKET_VERSION, MAX_LEVEL, MAX_UINT32 } from "./constants.js";
-import { bucketCid } from "./hashers.js";
-import { DefaultBucket, DefaultEntry } from "./impls.js";
+import { bucketCid, checkBoundaryHasher, treeResolver } from "./hashers.js";
+import { DefaultBucket, DefaultDecodedBucket, DefaultEntry } from "./impls.js";
 import type {
   Addressed,
   Bucket,
   Context,
+  DecodedBucket,
   Entry,
   Hasher,
+  HasherResolver,
   KeyRange,
   Prefix,
   TreeHashers,
@@ -74,10 +76,9 @@ const digestLength = (hasher: Hasher): number => {
 export const validateLinks = (
   entries: Entry[],
   level: number,
-  hashers: TreeHashers,
+  bucket: Hasher,
 ): void => {
   if (level === 0) return;
-  const { bucket } = hashers;
   const length = digestLength(bucket);
   for (const { val } of entries) {
     if (
@@ -306,7 +307,7 @@ export function encodeBucket(
     createIsBoundary(hashers.boundary, average, level),
     expected?.range,
   );
-  validateLinks(entries, level, hashers);
+  validateLinks(entries, level, hashers.bucket);
 
   const encodedBucket: EncodedBucket = {
     v: BUCKET_VERSION,
@@ -376,41 +377,38 @@ const isCanonicalHeader = (
 };
 
 /**
- * Decodes a bucket and validates bucket shape and entries length based on context.
- * Optionally compares prefix to an expected prefix and entries to an expected range.
- * The bytes are trusted to match the CID (blocks are verified before they
- * are written to a blockstore) and are not hashed; every key is still
- * checked against the closing rule.
+ * Decodes a bucket and checks everything its bytes alone decide: a dag-cbor
+ * CIDv1, the bucket version and shape, canonical bytes, entry shapes, sorted
+ * keys, child links, and that no key but the last closes the bucket. The
+ * bytes are trusted to match the CID (blocks are verified before they are
+ * written to a blockstore) and are not hashed. What depends on the bucket's
+ * place in a tree is left to {@link placeBucket}.
  *
  * @param addressed
- * @param context
- * @param hashers - the tree's hashers
- * @param expected
+ * @param resolve - the hashers for the CID's multihash code and the bucket's `mh`
  * @returns
  */
-export function decodeBucket(
+export function decodeBucketBytes(
   addressed: Addressed,
-  context: Context,
-  hashers: TreeHashers,
-  expected?: Expected,
-): Bucket {
+  resolve: HasherResolver,
+): DecodedBucket {
   const { cid } = addressed;
   // the bucket's CID, as blockstores show it
   const name = (): string => cid.toString();
 
-  if (
-    cid.version !== 1 ||
-    cid.code !== cborCode ||
-    cid.multihash.code !== hashers.bucket.code
-  ) {
-    throw new TypeError(
-      `bucket ${name()} is not a dag-cbor CIDv1 with the tree's bucket hash.`,
-    );
+  if (cid.version !== 1 || cid.code !== cborCode) {
+    throw new TypeError(`bucket ${name()} is not a dag-cbor CIDv1.`);
   }
 
-  // blocks are verified against their CIDs before they are written to a
-  // blockstore, so the bytes are not hashed again here; the boundary checks
-  // below still run
+  let bucketHasher: Hasher;
+  try {
+    bucketHasher = resolve(cid.multihash.code);
+  } catch (e) {
+    throw new TypeError(
+      `${(e as Error).message} (the bucket hash of bucket ${name()}).`,
+      { cause: e },
+    );
+  }
 
   let decoded: unknown;
   try {
@@ -432,11 +430,16 @@ export function decodeBucket(
     throw new TypeError(`invalid bucket ${name()}.`);
   }
 
-  if (decoded.mh !== hashers.boundary.code) {
+  let boundaryHasher: Hasher;
+  try {
+    boundaryHasher = resolve(decoded.mh);
+  } catch (e) {
     throw new TypeError(
-      `bucket ${name()} boundary hash mismatch: 0x${decoded.mh.toString(16)}, the tree uses 0x${hashers.boundary.code.toString(16)}.`,
+      `${(e as Error).message} (the boundary hash of bucket ${name()}).`,
+      { cause: e },
     );
   }
+  checkBoundaryHasher(boundaryHasher);
 
   // DAG-CBOR decoders accept some non-canonical forms (floats for integers,
   // map keys out of order), which would give one bucket two digests.
@@ -457,23 +460,14 @@ export function decodeBucket(
 
   let entries: Entry[];
   try {
-    if (expected?.prefix != null) {
-      validatePrefixExpected(decoded, expected.prefix);
-    }
-
-    validateEntriesLength(
-      decoded.entries.length,
-      decoded.level,
-      context.isTail && context.isHead,
-    );
-
+    // checked as a head: whether the last entry must close depends on the
+    // bucket's place, which placeBucket checks
     entries = decodeEntries(
       decoded.entries,
-      context.isHead,
-      createIsBoundary(hashers.boundary, decoded.average, decoded.level),
-      expected?.range,
+      true,
+      createIsBoundary(boundaryHasher, decoded.average, decoded.level),
     );
-    validateLinks(entries, decoded.level, hashers);
+    validateLinks(entries, decoded.level, bucketHasher);
   } catch (e) {
     // name the bucket: these checks only see its entries
     throw new TypeError(
@@ -482,12 +476,122 @@ export function decodeBucket(
     );
   }
 
-  return new DefaultBucket(
+  return new DefaultDecodedBucket(
     decoded.average,
     decoded.level,
     entries,
     addressed,
+    decoded.mh,
+  );
+}
+
+/**
+ * Checks a decoded bucket against its place in a tree and returns it placed:
+ * the tree's hashers, the expected prefix, the entry count for a root, that
+ * the last entry closes the bucket unless it is a head, and the expected key
+ * range.
+ *
+ * @param decoded - from {@link decodeBucketBytes}
+ * @param context
+ * @param hashers - the tree's hashers
+ * @param expected
+ * @returns
+ */
+export function placeBucket(
+  decoded: DecodedBucket,
+  context: Context,
+  hashers: TreeHashers,
+  expected?: Expected,
+): Bucket {
+  const addressed = decoded.getAddressed();
+  const name = (): string => addressed.cid.toString();
+
+  if (addressed.cid.multihash.code !== hashers.bucket.code) {
+    throw new TypeError(
+      `bucket ${name()} is not a dag-cbor CIDv1 with the tree's bucket hash.`,
+    );
+  }
+
+  if (decoded.mh !== hashers.boundary.code) {
+    throw new TypeError(
+      `bucket ${name()} boundary hash mismatch: 0x${decoded.mh.toString(16)}, the tree uses 0x${hashers.boundary.code.toString(16)}.`,
+    );
+  }
+
+  const { entries, level } = decoded;
+  try {
+    if (expected?.prefix != null) {
+      validatePrefixExpected(decoded, expected.prefix);
+    }
+
+    validateEntriesLength(
+      entries.length,
+      level,
+      context.isTail && context.isHead,
+    );
+
+    const last = entries[entries.length - 1];
+    if (last != null && !context.isHead) {
+      const isBoundary = createIsBoundary(
+        hashers.boundary,
+        decoded.average,
+        level,
+      );
+      const before = entries[entries.length - 2];
+      if (!closes(isBoundary(last), before == null || isBoundary(before))) {
+        throw new TypeError(
+          "Last entry must close the bucket unless inside a head bucket.",
+        );
+      }
+    }
+
+    const range = expected?.range;
+    if (range != null && last != null) {
+      if (compareKeys(last.key, range[1]) !== 0) {
+        throw new TypeError("Last entry must equal max key range.");
+      }
+      // keys are sorted, so the first is the least
+      if (compareKeys(entries[0]!.key, range[0]) <= 0) {
+        throw new TypeError("Entry must be greater than min key range.");
+      }
+    }
+  } catch (e) {
+    throw new TypeError(
+      `invalid bucket ${name()} (level ${level}): ${(e as Error).message}`,
+      { cause: e },
+    );
+  }
+
+  return new DefaultBucket(
+    decoded.average,
+    level,
+    entries,
+    addressed,
     context,
     decoded.mh,
+  );
+}
+
+/**
+ * Decodes a bucket and checks it, bytes and place: {@link decodeBucketBytes}
+ * then {@link placeBucket}.
+ *
+ * @param addressed
+ * @param context
+ * @param hashers - the tree's hashers
+ * @param expected
+ * @returns
+ */
+export function decodeBucket(
+  addressed: Addressed,
+  context: Context,
+  hashers: TreeHashers,
+  expected?: Expected,
+): Bucket {
+  return placeBucket(
+    decodeBucketBytes(addressed, treeResolver(hashers)),
+    context,
+    hashers,
+    expected,
   );
 }

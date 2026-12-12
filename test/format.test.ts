@@ -25,8 +25,9 @@ import {
   range,
   sync,
 } from "../src/index.js";
-import { Entry, Hasher, ProllyTree } from "../src/interface.js";
+import { Entry, Hasher, ProllyTree, TreeHashers } from "../src/interface.js";
 import { sha256, testHasherList, testHashers } from "./helpers/hashers.js";
+import { storeOf } from "./helpers/store.js";
 import {
   getBytes,
   numberToBytes,
@@ -47,7 +48,9 @@ const build = async (
   tree: ProllyTree,
   n: number,
 ): Promise<void> => {
-  for await (const { buckets } of mutate(blockstore, tree, [entries(n)])) {
+  for await (const { buckets } of mutate(storeOf(blockstore), tree, [
+    entries(n),
+  ])) {
     for (const [, a] of buckets) {
       if (a != null) {
         await blockstore.put(a.getAddressed().cid, a.getAddressed().bytes);
@@ -61,7 +64,10 @@ const readAll = async (
   tree: ProllyTree,
 ): Promise<Entry[]> => {
   const out: Entry[] = [];
-  for await (const batch of range(blockstore, tree, ["MIN_KEY", "MAX_KEY"])) {
+  for await (const batch of range(storeOf(blockstore), tree, [
+    "MIN_KEY",
+    "MAX_KEY",
+  ])) {
     out.push(...batch);
   }
   return out;
@@ -116,7 +122,7 @@ describe("bucket format", () => {
     >;
     const cid = await storeAs(blockstore, { ...root, v: 2 });
     await expect(
-      loadTree(blockstore, cid, { hashers: testHasherList }),
+      loadTree(storeOf(blockstore), cid, { hashers: testHasherList }),
     ).rejects.toThrow("unsupported bucket version 2");
   });
 
@@ -130,7 +136,7 @@ describe("bucket format", () => {
       entries: [],
     });
     await expect(
-      loadTree(blockstore, cid, { hashers: testHasherList }),
+      loadTree(storeOf(blockstore), cid, { hashers: testHasherList }),
     ).rejects.toThrow("unsupported bucket version 2");
   });
 
@@ -142,7 +148,7 @@ describe("bucket format", () => {
     });
     await build(blockstore, tree, 50);
     const cid = tree.root.getAddressed().cid;
-    const error = await loadTree(blockstore, cid, {
+    const error = await loadTree(storeOf(blockstore), cid, {
       hashers: testHasherList,
     }).catch((e: Error) => e);
     expect((error as Error).message).toContain(
@@ -151,9 +157,11 @@ describe("bucket format", () => {
     expect((error as Error).message).toContain(cid.toString());
   });
 
-  it("rejects a bucket whose mh differs from the tree's", async () => {
+  // a child whose mh is `mh`, under a tree built with `hashers`; placeBucket's
+  // own mismatch check is tested in codec.test.ts
+  const withChildMh = async (hashers: TreeHashers, mh: number) => {
     const blockstore = new MemoryBlockstore();
-    const tree = createEmptyTree({ hashers: testHashers, average: 4 });
+    const tree = createEmptyTree({ hashers, average: 4 });
     await build(blockstore, tree, 200);
     expect(tree.root.level).toBeGreaterThan(0);
 
@@ -165,17 +173,23 @@ describe("bucket format", () => {
       string,
       unknown
     >;
-    const badChild = await storeAs(blockstore, { ...child, mh: 0x13 });
+    const badChild = await storeAs(blockstore, { ...child, mh });
     root.entries[0]![1] = badChild;
     const badRoot = await storeAs(blockstore, root);
 
-    const loaded = await loadTree(blockstore, badRoot, {
-      hashers: testHasherList,
+    const loaded = await loadTree(storeOf(blockstore), badRoot, {
+      hashers: [sha256, sha512],
     });
     const error = await readAll(blockstore, loaded).catch((e: Error) => e);
     expect(error).toBeInstanceOf(TypeError);
     expect((error as Error).message).toContain(badChild.toString());
-    expect((error as Error).message).toContain("boundary hash mismatch");
+    return (error as Error).message;
+  };
+
+  it("rejects a bucket whose mh the tree has no hasher for", async () => {
+    expect(await withChildMh(testHashers, 0x13)).toContain(
+      "no hasher for multihash code 0x13 (the boundary hash of bucket",
+    );
   });
 
   it("loads a tree with non-default hashes from its CID and mh", async () => {
@@ -189,17 +203,19 @@ describe("bucket format", () => {
       const source = createEmptyTree(options);
       await build(a, source, 3_000);
       expect(source.root.mh).toBe(0x13);
-      await drain(sync(b, createEmptyTree(options), source, a));
+      await drain(
+        sync(storeOf(b), createEmptyTree(options), source, storeOf(a)),
+      );
 
       const cid = source.root.getAddressed().cid;
       expect(cid.multihash.code).toBe(0x13);
-      const reloaded = await loadTree(b, cid, { hashers: [sha512] });
+      const reloaded = await loadTree(storeOf(b), cid, { hashers: [sha512] });
       expect(reloaded.hashers.boundary).toBe(sha512);
       expect((await readAll(b, reloaded)).map((e) => e.key)).toEqual(
         entries(3_000).map((e) => e.key),
       );
       await expect(
-        loadTree(b, cid, { hashers: testHasherList }),
+        loadTree(storeOf(b), cid, { hashers: testHasherList }),
       ).rejects.toThrow("no hasher for multihash code 0x13");
     } finally {
       await a.close();
@@ -217,7 +233,7 @@ describe("bucket format", () => {
     });
     await build(blockstore, left, 100);
     await build(blockstore, right, 100);
-    await expect(drain(diff(blockstore, left, right))).rejects.toThrow(
+    await expect(drain(diff(storeOf(blockstore), left, right))).rejects.toThrow(
       "Provided trees are not compatible.",
     );
   });
@@ -230,7 +246,7 @@ describe("bucket format", () => {
       entries: [[numberToBytes(1), numberToBytes(1)]],
     });
     await expect(
-      loadTree(blockstore, cid, { hashers: testHasherList }),
+      loadTree(storeOf(blockstore), cid, { hashers: testHasherList }),
     ).rejects.toThrow(cid.toString());
   });
 });

@@ -21,6 +21,7 @@ import {
 import { Entry, ProllyTree } from "../src/interface.js";
 import { Update } from "../src/mutate.js";
 import { testHasherList, testHashers } from "./helpers/hashers.js";
+import { storeOf } from "./helpers/store.js";
 import {
   getBytes,
   numberToBytes,
@@ -34,7 +35,9 @@ const apply = async (
   updates: Update[],
 ): Promise<CID[]> => {
   const added: CID[] = [];
-  for await (const { buckets } of mutate(blockstore, tree, [updates])) {
+  for await (const { buckets } of mutate(storeOf(blockstore), tree, [
+    updates,
+  ])) {
     for (const [, a] of buckets) {
       if (a != null) {
         const { cid, bytes } = a.getAddressed();
@@ -51,7 +54,10 @@ const readAll = async (
   tree: ProllyTree,
 ): Promise<Entry[]> => {
   const entries: Entry[] = [];
-  for await (const batch of range(blockstore, tree, ["MIN_KEY", "MAX_KEY"])) {
+  for await (const batch of range(storeOf(blockstore), tree, [
+    "MIN_KEY",
+    "MAX_KEY",
+  ])) {
     entries.push(...batch);
   }
   return entries;
@@ -132,11 +138,20 @@ describe("CID links", () => {
 
     const b = new MemoryBlockstore();
     await drain(
-      sync(b, createEmptyTree({ hashers: testHashers, average: 4 }), source, a),
+      sync(
+        storeOf(b),
+        createEmptyTree({ hashers: testHashers, average: 4 }),
+        source,
+        storeOf(a),
+      ),
     );
-    const reloaded = await loadTree(b, source.root.getAddressed().cid, {
-      hashers: testHasherList,
-    });
+    const reloaded = await loadTree(
+      storeOf(b),
+      source.root.getAddressed().cid,
+      {
+        hashers: testHasherList,
+      },
+    );
     const vals = (await readAll(b, reloaded)).map((e) => e.val);
     expect(vals.map((v) => v.bytes)).toEqual(forms.map((f) => f.bytes));
   });
@@ -199,7 +214,7 @@ describe("CID links", () => {
         await blockstore.put(cid, bytes);
 
         await expect(
-          loadTree(blockstore, cid, { hashers: testHasherList }),
+          loadTree(storeOf(blockstore), cid, { hashers: testHasherList }),
         ).rejects.toThrow(cid.toString());
       });
     }

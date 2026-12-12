@@ -8,6 +8,7 @@ import { Entry } from "../../src/interface.js";
 import { Update, mutate } from "../../src/mutate.js";
 import { toKey } from "../../src/utils.js";
 import { blockstore } from "../helpers/constants.js";
+import { storeOf } from "../helpers/store.js";
 import { trees } from "./trees.js";
 
 const checkMutate = async (
@@ -38,7 +39,7 @@ const checkMutate = async (
 
   let actualEntryDiffs: EntryDiff[] = [];
   let actualBucketDiffs: BucketDiff[] = [];
-  for await (const { entries, buckets } of mutate(blockstore, clone1, [
+  for await (const { entries, buckets } of mutate(storeOf(blockstore), clone1, [
     updateBatch,
   ])) {
     for (const diff of entries) {
@@ -97,7 +98,7 @@ const checkMutate = async (
 
   actualEntryDiffs = [];
   actualBucketDiffs = [];
-  for await (const { entries, buckets } of mutate(blockstore, clone1, [
+  for await (const { entries, buckets } of mutate(storeOf(blockstore), clone1, [
     updateBatch,
   ])) {
     for (const diff of entries) {

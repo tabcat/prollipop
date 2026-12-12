@@ -11,6 +11,7 @@ import { DefaultEntry } from "../src/impls.js";
 import { createEmptyTree, loadTree, mutate, range } from "../src/index.js";
 import { Entry, ProllyTree } from "../src/interface.js";
 import { testHasherList, testHashers } from "./helpers/hashers.js";
+import { storeOf } from "./helpers/store.js";
 import { getBytes, numberToBytes, valueOf } from "./helpers/utils.js";
 
 const entryOf = (k: number): Entry =>
@@ -21,7 +22,7 @@ const buildTree = async (
   ids: number[],
 ): Promise<{ tree: ProllyTree; root: CID }> => {
   const tree = createEmptyTree({ hashers: testHashers, average: 4 });
-  for await (const { buckets } of mutate(blockstore, tree, [
+  for await (const { buckets } of mutate(storeOf(blockstore), tree, [
     ids.map(entryOf),
   ])) {
     for (const [, added] of buckets) {
@@ -39,7 +40,7 @@ const readAll = async (
   tree: ProllyTree,
 ): Promise<Entry[]> => {
   const entries: Entry[] = [];
-  for await (const batch of range(blockstore as Blockstore, tree, [
+  for await (const batch of range(storeOf(blockstore), tree, [
     "MIN_KEY",
     "MAX_KEY",
   ])) {
@@ -65,7 +66,9 @@ describe("interface-blockstore v7", () => {
       },
     };
 
-    const tree = await loadTree(chunked, root, { hashers: testHasherList });
+    const tree = await loadTree(storeOf(chunked), root, {
+      hashers: testHasherList,
+    });
     const entries = await readAll(chunked, tree);
     expect(entries.map((e) => e.key)).toEqual(ids.map(numberToBytes));
   });
@@ -73,7 +76,9 @@ describe("interface-blockstore v7", () => {
   it("names a missing bucket", async () => {
     const { root } = await buildTree(new MemoryBlockstore(), [1, 2, 3]);
     await expect(
-      loadTree(new MemoryBlockstore(), root, { hashers: testHasherList }),
+      loadTree(storeOf(new MemoryBlockstore()), root, {
+        hashers: testHasherList,
+      }),
     ).rejects.toThrow(`Bucket not found in blockstore: ${root}.`);
   });
 
@@ -89,7 +94,7 @@ describe("interface-blockstore v7", () => {
       },
     };
     await expect(
-      loadTree(missing, root, { hashers: testHasherList }),
+      loadTree(storeOf(missing), root, { hashers: testHasherList }),
     ).rejects.toThrow(`Bucket not found in blockstore: ${root}.`);
   });
 
@@ -99,7 +104,7 @@ describe("interface-blockstore v7", () => {
       async *get() {},
     };
     await expect(
-      loadTree(empty, root, { hashers: testHasherList }),
+      loadTree(storeOf(empty), root, { hashers: testHasherList }),
     ).rejects.toThrow(`bucket ${root} is not valid DAG-CBOR.`);
   });
 
@@ -117,7 +122,7 @@ describe("interface-blockstore v7", () => {
     };
     const controller = new AbortController();
     const reason = new Error("stop");
-    const loading = loadTree(pending, root, {
+    const loading = loadTree(storeOf(pending), root, {
       signal: controller.signal,
       hashers: testHasherList,
     });

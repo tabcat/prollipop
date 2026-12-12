@@ -1,6 +1,6 @@
 import {
   AbortOptions,
-  Blockfetcher,
+  BucketFetcher,
   ComparableKey,
   ProllyTree,
 } from "../interface.js";
@@ -33,16 +33,16 @@ export interface Cursor extends CursorState {}
  * Cursors are used to move around the tree and read.
  * Once a cursor is done (cursor.isDone === true) it cannot be moved left or right anymore, only up and down.
  *
- * @param blockstore
+ * @param store
  * @param tree
  * @returns
  */
 export const createCursor = (
-  blockstore: Blockfetcher,
+  store: BucketFetcher,
   tree: ProllyTree,
   options?: AbortOptions,
 ): Cursor => {
-  const state = createCursorState(blockstore, tree, options);
+  const state = createCursorState(store, tree, options);
 
   return state;
 };

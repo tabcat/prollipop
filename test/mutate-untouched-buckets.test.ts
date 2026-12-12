@@ -13,6 +13,7 @@ import type { ProllyTree } from "../src/interface.js";
 import { Update } from "../src/mutate.js";
 import { testHashers } from "./helpers/hashers.js";
 import { referenceBuild } from "./helpers/reference.js";
+import { storeOf } from "./helpers/store.js";
 import { numberToBytes, valueOf } from "./helpers/utils.js";
 
 const hex = (u: Uint8Array) => Buffer.from(u).toString("hex");
@@ -26,7 +27,7 @@ const digests = (levels: ReturnType<typeof referenceBuild>) =>
 async function apply(bs: MemoryBlockstore, tree: ProllyTree, u: Update[]) {
   const removed = new Set<string>();
   const added = new Set<string>();
-  for await (const d of mutate(bs, tree, [u])) {
+  for await (const d of mutate(storeOf(bs), tree, [u])) {
     for (const [r, a] of d.buckets) {
       if (r) removed.add(hex(r.getAddressed().cid.multihash.digest));
       if (a) {

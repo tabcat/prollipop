@@ -30,6 +30,7 @@ import {
   testHashers,
 } from "./helpers/hashers.js";
 import { referenceBuild, referenceEntryDiff } from "./helpers/reference.js";
+import { storeOf } from "./helpers/store.js";
 import {
   getBytes,
   numberToBytes,
@@ -96,7 +97,7 @@ async function apply(
   updates: Update[][],
 ): Promise<Applied> {
   const out: Applied = { entryDiffs: [], removed: [], added: [] };
-  for await (const d of mutate(blockstore, tree, updates)) {
+  for await (const d of mutate(storeOf(blockstore), tree, updates)) {
     out.entryDiffs.push(...d.entries);
     for (const [r, a] of d.buckets) {
       if (r != null)
@@ -309,7 +310,7 @@ describe("edge cases", () => {
   it("merging identical single-bucket trees changes nothing", async () => {
     const { blockstore, tree } = await build(32, [1, 2]);
     const root = hex(tree.root.getAddressed().cid.multihash.digest);
-    for await (const _ of merge(blockstore, tree, cloneTree(tree))) {
+    for await (const _ of merge(storeOf(blockstore), tree, cloneTree(tree))) {
       expect.fail("no diffs expected");
     }
     expect(hex(tree.root.getAddressed().cid.multihash.digest)).toBe(root);
@@ -356,9 +357,13 @@ describe("edge cases", () => {
       ],
     });
     await store(rootBytes);
-    const tree = await loadTree(blockstore, sha256Cid(sha256(rootBytes)), {
-      hashers: testHasherList,
-    });
+    const tree = await loadTree(
+      storeOf(blockstore),
+      sha256Cid(sha256(rootBytes)),
+      {
+        hashers: testHasherList,
+      },
+    );
 
     await expect(apply(blockstore, tree, [[b]])).rejects.toThrow(TypeError);
   });
@@ -369,7 +374,9 @@ describe("edge cases", () => {
       const ids = Array.from({ length: 2000 }, (_, i) => i);
       const { blockstore, tree } = await build(4, ids);
       const removed: Bucket[] = [];
-      for await (const d of mutate(blockstore, tree, [[entryOf(key, 9)]])) {
+      for await (const d of mutate(storeOf(blockstore), tree, [
+        [entryOf(key, 9)],
+      ])) {
         for (const [r, a] of d.buckets) {
           if (r != null) removed.push(r);
           if (a != null) {
@@ -396,7 +403,8 @@ describe("edge cases", () => {
     const root = hex(tree.root.getAddressed().cid.multihash.digest);
     let yielded = 0;
     const run = async (updates: AsyncIterable<Update[]> | Update[][]) => {
-      for await (const _ of mutate(blockstore, tree, updates)) yielded++;
+      for await (const _ of mutate(storeOf(blockstore), tree, updates))
+        yielded++;
     };
     await expect(
       run([[numberToBytes(10)], [numberToBytes(1500)], [numberToBytes(5)]]),
@@ -423,7 +431,7 @@ describe("edge cases", () => {
         closed = true;
       }
     }
-    for await (const _ of mutate(blockstore, tree, updates())) break;
+    for await (const _ of mutate(storeOf(blockstore), tree, updates())) break;
     expect(closed).toBe(true);
   });
 
@@ -434,7 +442,8 @@ describe("edge cases", () => {
     const bad = { key: numberToBytes(5000), val: "oops" } as unknown as Update;
     await expect(
       (async () => {
-        for await (const _ of mutate(blockstore, tree, [[bad]])) yielded++;
+        for await (const _ of mutate(storeOf(blockstore), tree, [[bad]]))
+          yielded++;
       })(),
     ).rejects.toThrow("invalid update");
     expect(yielded).toBe(0);
@@ -448,7 +457,7 @@ describe("edge cases", () => {
     let yielded = 0;
     await expect(
       (async () => {
-        for await (const _ of mutate(blockstore, tree, [
+        for await (const _ of mutate(storeOf(blockstore), tree, [
           Array.from({ length: 200 }, (_, i) => entryOf(i, 0)),
           [bad],
         ]))
@@ -465,7 +474,9 @@ describe("edge cases", () => {
     expect(tree.root.level).toBeGreaterThanOrEqual(2);
     const old = tree.root;
     let yielded = 0;
-    for await (const d of mutate(blockstore, tree, [[entryOf(1000, 9)]])) {
+    for await (const d of mutate(storeOf(blockstore), tree, [
+      [entryOf(1000, 9)],
+    ])) {
       expect(tree.root).toBe(old);
       yielded++;
       for (const [, a] of d.buckets) {
@@ -493,9 +504,14 @@ describe("edge cases", () => {
     let yielded = 0;
     await expect(
       (async () => {
-        for await (const _ of mutate(blockstore, tree, [[entryOf(1000, 9)]], {
-          signal: controller.signal,
-        })) {
+        for await (const _ of mutate(
+          storeOf(blockstore),
+          tree,
+          [[entryOf(1000, 9)]],
+          {
+            signal: controller.signal,
+          },
+        )) {
           yielded++;
           controller.abort(new Error("stop"));
         }
@@ -509,7 +525,9 @@ describe("edge cases", () => {
     const ids = Array.from({ length: 2000 }, (_, i) => i);
     const { blockstore, tree } = await build(4, ids);
     const old = tree.root;
-    for await (const _ of mutate(blockstore, tree, [[entryOf(1000, 9)]])) {
+    for await (const _ of mutate(storeOf(blockstore), tree, [
+      [entryOf(1000, 9)],
+    ])) {
       break;
     }
     expect(tree.root).toBe(old);
@@ -597,7 +615,8 @@ describe("diff with separate and untrusted blockstores", () => {
     await apply(left, l, [le]);
     await apply(right, r, [re]);
     const entries: [Entry | null, Entry | null][] = [];
-    for await (const d of diff(left, l, r, right)) entries.push(...d.entries);
+    for await (const d of diff(storeOf(left), l, r, storeOf(right)))
+      entries.push(...d.entries);
     expect(entries.length).toBe(referenceEntryDiff(le, re).length);
   });
 
@@ -640,13 +659,17 @@ describe("diff with separate and untrusted blockstores", () => {
       ],
     });
     await store(rootBytes);
-    const bad = await loadTree(blockstore, sha256Cid(sha256(rootBytes)), {
-      hashers: testHasherList,
-    });
+    const bad = await loadTree(
+      storeOf(blockstore),
+      sha256Cid(sha256(rootBytes)),
+      {
+        hashers: testHasherList,
+      },
+    );
     const empty = createEmptyTree({ hashers: testHashers, average });
 
     const drain = async () => {
-      for await (const _ of diff(blockstore, empty, bad)) {
+      for await (const _ of diff(storeOf(blockstore), empty, bad)) {
         // drain
       }
     };
@@ -682,7 +705,7 @@ describe("diff with separate and untrusted blockstores", () => {
     );
     const drain = async () => {
       for await (const _ of diff(
-        blockstore,
+        storeOf(blockstore),
         left,
         new DefaultProllyTree(badRoot, {
           bucket: sha256Hasher,
@@ -731,13 +754,13 @@ describe("sync with an untrusted source", () => {
       if (left.root.level !== 2 || left.root.entries.length < 2) continue;
       const lEntry = left.root.entries.at(-1)!;
       const L = await loadBucket(
-        local,
+        storeOf(local),
         lEntry.val,
         { isTail: false, isHead: true },
         testHashers,
       );
       const C = await loadBucket(
-        local,
+        storeOf(local),
         L.entries[0]!.val,
         { isTail: false, isHead: L.entries.length === 1 },
         testHashers,
@@ -815,13 +838,13 @@ describe("sync with an untrusted source", () => {
       const before = left.root;
       const drain = async () => {
         for await (const _ of sync(
-          local,
+          storeOf(local),
           left,
           new DefaultProllyTree(root, {
             bucket: sha256Hasher,
             boundary: sha256Hasher,
           }),
-          remote,
+          storeOf(remote),
         )) {
           // drain
         }
@@ -889,7 +912,11 @@ describe("diff matches the reference", () => {
         const entryDiffs: [Entry | null, Entry | null][] = [];
         const removed: string[] = [];
         const added: string[] = [];
-        for await (const d of diff(blockstore, left.tree, right.tree)) {
+        for await (const d of diff(
+          storeOf(blockstore),
+          left.tree,
+          right.tree,
+        )) {
           entryDiffs.push(...d.entries);
           for (const [r, a] of d.buckets) {
             if (r != null)

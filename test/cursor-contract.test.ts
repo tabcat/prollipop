@@ -21,6 +21,7 @@ import { DefaultEntry, DefaultProllyTree } from "../src/impls.js";
 import type { Bucket } from "../src/interface.js";
 import { sha256 as sha256Hasher } from "./helpers/hashers.js";
 import { referenceBuild } from "./helpers/reference.js";
+import { storeOf } from "./helpers/store.js";
 import { numberToBytes, valueOf } from "./helpers/utils.js";
 
 const hex = (u: Uint8Array) => Buffer.from(u).toString("hex");
@@ -92,7 +93,7 @@ describe("cursor contract", () => {
           // resetToKey for random keys, including below, between and past all keys
           for (let q = 0; q < 6; q++) {
             const k = numberToBytes(Math.floor(rnd() * (n * 3 + 10)));
-            const cursor = createCursor(blockstore, tree);
+            const cursor = createCursor(storeOf(blockstore), tree);
             await resetToKey(cursor, k, L);
             check(
               cursor,
@@ -103,7 +104,7 @@ describe("cursor contract", () => {
 
           // walk the level with nextBucket from the tail
           {
-            const cursor = createCursor(blockstore, tree);
+            const cursor = createCursor(storeOf(blockstore), tree);
             await resetToKey(cursor, "MIN_KEY", L);
             for (let j = 0; j < level.length; j++) {
               check(cursor, j, `next avg ${average} L ${L} j ${j}`);
@@ -114,7 +115,7 @@ describe("cursor contract", () => {
           // mixed moves as mutate makes them: grow a window with nextBucket,
           // then locate the next update's bucket with skipToKey
           {
-            const cursor = createCursor(blockstore, tree);
+            const cursor = createCursor(storeOf(blockstore), tree);
             let x = Math.floor(rnd() * (n * 3));
             await resetToKey(cursor, numberToBytes(x), L);
             let j = expectedIndex(level, numberToBytes(x));
@@ -149,7 +150,7 @@ describe("cursor contract", () => {
             const keys = Array.from({ length: 6 }, () =>
               Math.floor(rnd() * (n * 3 + 10)),
             ).sort((a, b) => a - b);
-            const cursor = createCursor(blockstore, tree);
+            const cursor = createCursor(storeOf(blockstore), tree);
             await resetToKey(cursor, numberToBytes(keys[0]!), L);
             for (const x of keys.slice(1)) {
               if (cursor.isDone) break;

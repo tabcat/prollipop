@@ -18,6 +18,7 @@ import {
   key,
 } from "./helpers/constants.js";
 import { oddTree, oddTreeEntries, oddTreeState } from "./helpers/odd-tree.js";
+import { storeOf } from "./helpers/store.js";
 import { createEntry, numberToBytes, valueOf } from "./helpers/utils.js";
 
 vi.mock("../src/boundary.js");
@@ -204,7 +205,7 @@ describe("mutate", () => {
       const entries: unknown[] = [];
       const removed: string[] = [];
       const added: string[] = [];
-      for await (const d of mutate(blockstore, tree, updates)) {
+      for await (const d of mutate(storeOf(blockstore), tree, updates)) {
         entries.push(...d.entries);
         for (const [r, a] of d.buckets) {
           r != null && removed.push(hex(r.getAddressed().cid.multihash.digest));
@@ -222,7 +223,7 @@ describe("mutate", () => {
     it("returns the same tree", async () => {
       const oddTreeCopy = cloneTree(oddTree);
 
-      for await (const _ of mutate(blockstore, oddTreeCopy, [])) {
+      for await (const _ of mutate(storeOf(blockstore), oddTreeCopy, [])) {
         expect.fail();
       }
 

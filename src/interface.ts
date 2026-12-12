@@ -52,7 +52,12 @@ export interface Prefix {
   readonly level: number;
 }
 
-export interface Bucket extends Prefix {
+/**
+ * A bucket as read from a {@link BucketStore}: decoded and checked as far as
+ * its bytes alone allow, without its place in a tree. The same bucket can sit
+ * in different places in different trees, so it can be cached by CID.
+ */
+export interface DecodedBucket extends Prefix {
   /**
    * The bucket format version. Always 1.
    */
@@ -69,6 +74,12 @@ export interface Bucket extends Prefix {
   readonly entries: Entry[];
 
   getAddressed(): Addressed;
+}
+
+/**
+ * A bucket in its place in a tree.
+ */
+export interface Bucket extends DecodedBucket {
   getContext(): Context;
 }
 
@@ -140,6 +151,54 @@ export interface ProllyTree {
 }
 
 /**
- * A subset of the Blockstore interface for the cursor to fetch blocks.
+ * The part of a blockstore that reads blocks.
  */
 export type Blockfetcher = Pick<Blockstore, "get">;
+
+/**
+ * Finds the hasher for a multihash code, or throws.
+ */
+export type HasherResolver = (code: number) => Hasher;
+
+/**
+ * Reads buckets. `createBucketFetcher` makes one from a blockstore;
+ * wrap it to add a cache of decoded buckets.
+ *
+ * A bucket fetcher is trusted, as blockstores are: `get` must return the
+ * bucket `cid` addresses, decoded and checked as the default fetcher does
+ * (dag-cbor CIDv1, canonical bytes, bucket shape, sorted keys, child links,
+ * and no key but the last closing the bucket). prollipop checks the bucket's
+ * place in the tree on every load.
+ */
+export interface BucketFetcher {
+  /**
+   * Reads and decodes the bucket `cid` addresses.
+   *
+   * @param cid
+   * @param hashers - the hashers for the CID's multihash code and the
+   * bucket's `mh`
+   * @param options - an abort signal
+   */
+  get(
+    cid: CID,
+    hashers: HasherResolver,
+    options?: AbortOptions,
+  ): Promise<DecodedBucket>;
+}
+
+/**
+ * Reads and writes buckets. `createBucketStore` makes one from a
+ * blockstore; wrap it to add a cache of decoded buckets. Buckets given to
+ * `put` were built by prollipop, so a cache can keep them as they are.
+ */
+export interface BucketStore extends BucketFetcher {
+  /**
+   * Whether the store holds the bucket `cid` addresses.
+   */
+  has(cid: CID, options?: AbortOptions): Promise<boolean>;
+
+  /**
+   * Stores a bucket.
+   */
+  put(bucket: DecodedBucket, options?: AbortOptions): Promise<void>;
+}

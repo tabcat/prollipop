@@ -24,8 +24,8 @@ import type { CID } from "multiformats/cid";
 import { compareBytes, compareKeys, sortBucketDiffs } from "./compare.js";
 import {
   AbortOptions,
-  Blockfetcher,
   Bucket,
+  BucketFetcher,
   Context,
   Entry,
   ProllyTree,
@@ -111,14 +111,14 @@ const childRefs = (
  * Loads the bucket a ref points at, validating it against its place.
  */
 const load = async (
-  blockstore: Blockfetcher,
+  store: BucketFetcher,
   ref: Ref,
   hashers: TreeHashers,
   options?: AbortOptions,
 ): Promise<Bucket> =>
   ref.bucket ??
   loadBucket(
-    blockstore,
+    store,
     ref.cid,
     ref.context,
     hashers,
@@ -174,7 +174,7 @@ async function* loadInOrder<T>(
  * the buckets passed above it (all loaded, since they are all diffs).
  */
 async function descend(
-  blockstore: Blockfetcher,
+  store: BucketFetcher,
   root: Bucket,
   level: number,
   concurrency: number,
@@ -189,7 +189,7 @@ async function descend(
     const next: Ref[] = [];
     for await (const [ref, bucket] of loadInOrder(
       frontier,
-      (ref) => load(blockstore, ref, hashers, options),
+      (ref) => load(store, ref, hashers, options),
       concurrency,
     )) {
       passed.push(bucket);
@@ -230,24 +230,23 @@ interface SideRef {
  * bucket can change them. Concatenated, the entry diffs are in key order;
  * bucket diffs are sorted within each yield.
  *
- * Blockstores are trusted: every block in a blockstore is expected to have
- * been verified against its CID before it was written (Helia verifies blocks
- * from the network, and prollipop hashes the buckets it builds), so reads do
- * not hash bucket bytes again. Bucket structure and the closing rule are
- * always checked.
+ * Bucket stores are trusted to return checked buckets (see
+ * `BucketFetcher`); the default ones, from `createBucketStore`,
+ * trust their blockstore's blocks to have been verified before they were
+ * written. Every loaded bucket is checked against its place in the tree.
  *
- * @param blockstore - holds the left tree's buckets
+ * @param store - holds the left tree's buckets
  * @param left
  * @param right
- * @param rightBlockstore - holds the right tree's buckets (defaults to `blockstore`)
- * @param options - an abort signal, also passed to every blockstore read, and
+ * @param rightStore - holds the right tree's buckets (defaults to `store`)
+ * @param options - an abort signal, also passed to every bucket read, and
  * the most loads in flight
  */
 export async function* diff(
-  blockstore: Blockfetcher,
+  store: BucketFetcher,
   left: ProllyTree,
   right: ProllyTree,
-  rightBlockstore?: Blockfetcher,
+  rightStore?: BucketFetcher,
   options?: DiffOptions,
 ): AsyncIterable<ProllyTreeDiff> {
   options?.signal?.throwIfAborted();
@@ -258,13 +257,13 @@ export async function* diff(
   if (!sameSettings(left, right)) {
     throw new Error("Provided trees are not compatible.");
   }
-  const rightStore = rightBlockstore ?? blockstore;
+  const rightSource = rightStore ?? store;
   const hashers: TreeHashers = left.hashers;
 
   const level = Math.min(left.root.level, right.root.level);
 
   let [lefts, leftPassed] = await descend(
-    blockstore,
+    store,
     left.root,
     level,
     concurrency,
@@ -272,7 +271,7 @@ export async function* diff(
     options,
   );
   let [rights, rightPassed] = await descend(
-    rightStore,
+    rightSource,
     right.root,
     level,
     concurrency,
@@ -310,12 +309,12 @@ export async function* diff(
       const twin = leftByDigest.get(r.hex);
       if (twin != null && !samePlace(twin, r)) moved.push([r, twin]);
     }
-    // the left blockstore holds the twin's bytes, and loading checks them
+    // the left store holds the twin's bytes, and loading checks them
     // against the digest, so a moved bucket is read from there
     const nextMoved: [Ref, Ref][] = [];
     for await (const [[r, twin], bucket] of loadInOrder(
       moved,
-      ([r]) => load(blockstore, r, hashers, options),
+      ([r]) => load(store, r, hashers, options),
       concurrency,
     )) {
       const twins = childRefs(bucket, twin.place, twin.context);
@@ -386,7 +385,7 @@ export async function* diff(
     for await (const [{ ref, left }, bucket] of loadInOrder(
       sides,
       ({ ref, left }) =>
-        load(left ? blockstore : rightStore, ref, hashers, options),
+        load(left ? store : rightSource, ref, hashers, options),
       concurrency,
     )) {
       buckets.push(left ? [bucket, null] : [null, bucket]);

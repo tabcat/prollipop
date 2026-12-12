@@ -4,6 +4,7 @@ import { range } from "../../src/index.js";
 import { Entry } from "../../src/interface.js";
 import { getEntryRange, toKey } from "../../src/utils.js";
 import { blockstore } from "../helpers/constants.js";
+import { storeOf } from "../helpers/store.js";
 import { trees } from "./trees.js";
 
 const checkRange = async (
@@ -20,7 +21,7 @@ const checkRange = async (
 
   const entryRange = getEntryRange(tree2.root.entries);
 
-  for await (const entries of range(blockstore, tree1, entryRange)) {
+  for await (const entries of range(storeOf(blockstore), tree1, entryRange)) {
     result.push(...entries);
   }
 

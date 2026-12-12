@@ -5,7 +5,7 @@
 
 import { MemoryBlockstore } from "blockstore-core/memory";
 import { bench, describe } from "vitest";
-import { cloneTree, diff, sync } from "../src/index.js";
+import { cloneTree, createBucketStore, diff, sync } from "../src/index.js";
 import { MeteredBlockstore } from "./helpers/metered-blockstore.js";
 import { OverlayBlockstore, pooled } from "./helpers/overlay.js";
 import { applyAll, buildTree, edits } from "./helpers/workload.js";
@@ -44,7 +44,14 @@ for (const delay of LATENCIES) {
       bench(
         `diff ${k} edits apart`,
         async () => {
-          await drain(diff(targetStore, targetTree, source, peer));
+          await drain(
+            diff(
+              createBucketStore(targetStore),
+              targetTree,
+              source,
+              createBucketStore(peer),
+            ),
+          );
         },
         { time: 0, iterations, warmupTime: 0, warmupIterations: 1 },
       );
@@ -56,7 +63,14 @@ for (const delay of LATENCIES) {
       bench(
         `sync ${k} edits ahead`,
         async () => {
-          await drain(sync(fresh.take(), cloneTree(targetTree), source, peer));
+          await drain(
+            sync(
+              createBucketStore(fresh.take()),
+              cloneTree(targetTree),
+              source,
+              createBucketStore(peer),
+            ),
+          );
         },
         fresh.benchOptions,
       );

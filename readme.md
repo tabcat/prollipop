@@ -41,17 +41,20 @@ prollipop ships no hash implementation. Trees take their hashers as parameters: 
 
 ```ts
 import { sha256 } from "@noble/hashes/sha2.js";
-import { createEmptyTree, loadTree } from "prollipop";
+import { createBucketStore, createEmptyTree, loadTree } from "prollipop";
 
 const hasher = { code: 0x12, encode: sha256 };
 const tree = createEmptyTree({ hashers: { bucket: hasher } });
 // later
-const loaded = await loadTree(blockstore, root, { hashers: [hasher] });
+const store = createBucketStore(blockstore);
+const loaded = await loadTree(store, root, { hashers: [hasher] });
 ```
 
 multiformats' own `sha256` does not fit: in browsers it hashes asynchronously.
 
-Blockstores are trusted: every block in a blockstore is expected to have been verified against its CID before it was written, so prollipop does not hash bucket bytes again when it reads them. Helia's blockstore verifies blocks fetched from the network, and prollipop hashes every bucket it builds. Bucket structure and the closing rule are still checked on every read. If you write blocks to a blockstore yourself, verify them first.
+prollipop reads and writes buckets through a bucket store. `createBucketStore(blockstore)` makes one over a blockstore, and `createBucketFetcher(blockstore)` a read-only one. A store's `get` decodes a bucket and checks everything its bytes alone decide (canonical DAG-CBOR, bucket shape, sorted keys, child links, and the closing rule within the bucket), so a wrapper around it can cache decoded buckets by CID and skip that work on repeat reads. Buckets passed to `put` were built by prollipop, so a cache can keep them as they are. Wherever a bucket is loaded, prollipop checks it against its place in the tree (hashers, level, key range, and whether its last key must close it), cached or not.
+
+Stores are trusted: a store must return the bucket a CID addresses, checked as the default store checks it. The default store trusts its blockstore: every block in a blockstore is expected to have been verified against its CID before it was written, so bucket bytes are not hashed again when they are read. Helia's blockstore verifies blocks fetched from the network, and prollipop hashes every bucket it builds. If you write blocks to a blockstore yourself, verify them first.
 
 ## Build
 

@@ -2,8 +2,8 @@ import { compareKeys } from "../compare.js";
 import {
   AbortOptions,
   Await,
-  Blockfetcher,
   Bucket,
+  BucketFetcher,
   ComparableKey,
   Entry,
   KeyRange,
@@ -61,7 +61,7 @@ export const preMove = (
 };
 
 export interface CursorState {
-  blockstore: Blockfetcher;
+  store: BucketFetcher;
   hashers: TreeHashers;
   currentBuckets: Bucket[];
   currentIndex: number;
@@ -71,7 +71,7 @@ export interface CursorState {
 }
 
 export const createCursorState = (
-  blockstore: Blockfetcher,
+  store: BucketFetcher,
   tree: ProllyTree,
   options?: AbortOptions,
 ): CursorState => {
@@ -82,7 +82,7 @@ export const createCursorState = (
   );
 
   return {
-    blockstore,
+    store,
     hashers: tree.hashers,
     currentBuckets,
     currentIndex,
@@ -218,7 +218,7 @@ export const moveDown = async (
         range: getKeyRange(state),
       };
       const lowerBucket = await loadBucket(
-        state.blockstore,
+        state.store,
         cid,
         {
           isTail: underflows(state) && bucket.getContext().isTail,

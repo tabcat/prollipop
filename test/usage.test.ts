@@ -5,7 +5,13 @@ import { identity } from "multiformats/hashes/identity";
 import { describe, expect, it } from "vitest";
 import { diff } from "../src/diff.js";
 import { DefaultEntry } from "../src/impls.js";
-import { cloneTree, createEmptyTree, mutate, search } from "../src/index.js";
+import {
+  cloneTree,
+  createBucketStore,
+  createEmptyTree,
+  mutate,
+  search,
+} from "../src/index.js";
 import { Bucket, Entry, ProllyTree } from "../src/interface.js";
 import { toKey } from "../src/utils.js";
 import { testHashers } from "./helpers/hashers.js";
@@ -48,6 +54,12 @@ describe("usage", () => {
     const blockstore = new MemoryBlockstore();
 
     /**
+     * prollipop reads and writes buckets through a bucket store. The default
+     * one wraps a blockstore; wrap it in turn to add a cache of decoded buckets.
+     */
+    const store = createBucketStore(blockstore);
+
+    /**
      * Keys are bytes.
      */
     const key = new TextEncoder().encode("hello");
@@ -78,7 +90,7 @@ describe("usage", () => {
      * The AwaitIterable supplying Entries and Keys MUST be an ordered set where each element is unique per Key.
      * Utility functions for maintaining order can be found in `prollipop/compare`.
      */
-    for await (const diff of mutate(blockstore, tree, [[entry]])) {
+    for await (const diff of mutate(store, tree, [[entry]])) {
       for (const [removed, added] of diff.entries) {
         /**
          * With entry diffs, removed and added could be defined, or only one could be defined.
@@ -102,17 +114,18 @@ describe("usage", () => {
          */
         if (added != null) {
           console.log(`added ${added} to tree.`);
-          console.log(`added ${added} to blockstore.`);
+          console.log(`added ${added} to store.`);
           /**
-           * It's important to add any new buckets of the tree to the blockstore.
+           * It's important to add any new buckets of the tree to the store.
            * This is so they can be fetched later by cursors used by the mutate and diff functions.
            */
-          const { cid, bytes } = added.getAddressed();
-          blockstore.put(cid, bytes);
+          await store.put(added);
         } else {
           console.log(`removed ${removed} from tree.`);
           /**
-           * Here removed buckets may be removed from the blockstore.
+           * Removed buckets may still be used by other trees, and mutate reads
+           * the old tree until it is done. Rather than deleting them, pin the
+           * roots you keep and let garbage collection remove the rest.
            */
         }
       }
@@ -128,7 +141,7 @@ describe("usage", () => {
      * The search function can be used to read keys from the tree.
      * Again, it is important to provide the keys you want to search sorted.
      */
-    for await (const entries of search(blockstore, tree, [[key]])) {
+    for await (const entries of search(store, tree, [[key]])) {
       for (const entry of entries) {
         if ("val" in entry) {
           /**
@@ -153,7 +166,7 @@ describe("usage", () => {
      * The diff function can be used to diff two trees.
      * Like mutate, diff yields the different entries and buckets of the trees in a deterministic order.
      */
-    for await (const { entries, buckets } of diff(blockstore, clone, tree)) {
+    for await (const { entries, buckets } of diff(store, clone, tree)) {
       /**
        * By looking at the tree structure while diffing, sections of the tree which are identical can be skipped.
        * This can make diffing a tree stored locally with a remote one efficient as only sections which are different need to be traversed.
@@ -164,13 +177,13 @@ describe("usage", () => {
          * To merge a remote tree simply add any remote entries to the local tree like so:
          *
          * if (remote != null) {
-         *   for await (const _ of mutate(blockstore, clone, [remote])) {}
+         *   for await (const _ of mutate(store, clone, [remote])) {}
          * }
          *
          * or better yet, map the diff to yield remote entries and give directly to mutate:
          *
-         * const remoteEntriesAsyncIter = diffsToRemoteEntries(diff(blockstore, clone, tree))
-         * for await (const _ of mutate(blockstore, clone, remoteEntriesAsyncIter)) {}
+         * const remoteEntriesAsyncIter = diffsToRemoteEntries(diff(store, clone, tree))
+         * for await (const _ of mutate(store, clone, remoteEntriesAsyncIter)) {}
          */
       }
 
@@ -178,12 +191,11 @@ describe("usage", () => {
       for (const [_local, remote] of buckets) {
         if (remote != null) {
           /**
-           * To sync a remote tree simply add remote buckets to the blockstore.
-           * In our case the blocks already exist in the blockstore.
-           * In a real world case, a second blockstore, which is supplied as the 4th parameter, is network connected.
+           * To sync a remote tree simply add remote buckets to the store.
+           * In our case the buckets already exist in the store.
+           * In a real world case, a second store, which is supplied as the 4th parameter, is network connected.
            */
-          const { cid, bytes } = remote.getAddressed();
-          blockstore.put(cid, bytes);
+          await store.put(remote);
           lastRemote = remote;
         }
       }
@@ -199,10 +211,10 @@ describe("usage", () => {
     /**
      * To remove entries from a tree the mutate function is used. But instead of giving it full entries, we give it the key.
      */
-    for await (const _ of mutate(blockstore, tree, [[toKey(entry)]])) {
+    for await (const _ of mutate(store, tree, [[toKey(entry)]])) {
       /**
-       * Like before any buckets that were added should be added to the blockstore.
-       * Any buckets that were removed could be removed safely if not used by other trees.
+       * Like before any buckets that were added should be added to the store,
+       * and removed buckets are left to garbage collection.
        */
     }
 

@@ -26,6 +26,7 @@ import {
   testHashers,
 } from "./helpers/hashers.js";
 import { oddTree, oddTreeEntries, oddTreeState } from "./helpers/odd-tree.js";
+import { storeOf } from "./helpers/store.js";
 import { createKey, getBytes, valueOf } from "./helpers/utils.js";
 
 vi.mock("../src/boundary.js");
@@ -53,7 +54,7 @@ describe("index", () => {
       const blockstore = new MemoryBlockstore();
       const { cid, bytes } = tree.root.getAddressed();
       blockstore.put(cid, bytes);
-      const loadedTree = await loadTree(blockstore, cid, {
+      const loadedTree = await loadTree(storeOf(blockstore), cid, {
         hashers: testHasherList,
       });
       expect(loadedTree).to.deep.equal(tree);
@@ -72,7 +73,9 @@ describe("index", () => {
     it("yields entries found in a tree", async () => {
       const expected = oddTreeState[1]!.map((b) => b.entries);
       let count = 0;
-      for await (const entry of search(blockstore, oddTree, [oddTreeEntries])) {
+      for await (const entry of search(storeOf(blockstore), oddTree, [
+        oddTreeEntries,
+      ])) {
         expect(entry).to.deep.equal(expected[count]);
         count++;
       }
@@ -80,14 +83,16 @@ describe("index", () => {
 
     it("yields key records for entries not found in a tree", async () => {
       const key = createKey(10);
-      for await (const [entry] of search(blockstore, oddTree, [[key]])) {
+      for await (const [entry] of search(storeOf(blockstore), oddTree, [
+        [key],
+      ])) {
         expect(entry).to.deep.equal(key);
       }
     });
 
     it("rejects if keys is unordered or contains duplicates", async () => {
       const unorderedkeys = createProllyTreeEntries([1, 0]);
-      const unorderedSearch = search(blockstore, tree, [
+      const unorderedSearch = search(storeOf(blockstore), tree, [
         unorderedkeys,
       ]) as AsyncGenerator;
 
@@ -96,7 +101,7 @@ describe("index", () => {
       );
 
       const repeatingkeys = createProllyTreeEntries([1, 1]);
-      const repeatingSearch = search(blockstore, tree, [
+      const repeatingSearch = search(storeOf(blockstore), tree, [
         repeatingkeys,
       ]) as AsyncGenerator;
 
@@ -114,7 +119,7 @@ describe("index", () => {
         [oddTreeEntries[2], oddTreeEntries[3]],
         [oddTreeEntries[4]],
       ];
-      for await (const entries of range(blockstore, oddTree, [
+      for await (const entries of range(storeOf(blockstore), oddTree, [
         toKey(oddTreeEntries[1]!),
         toKey(oddTreeEntries[5]!),
       ])) {
@@ -124,7 +129,7 @@ describe("index", () => {
     });
 
     it("yields no entries if start === end of key range", async () => {
-      for await (const _ of range(blockstore, oddTree, [
+      for await (const _ of range(storeOf(blockstore), oddTree, [
         toKey(oddTreeEntries[1]!),
         toKey(oddTreeEntries[1]!),
       ])) {
@@ -139,7 +144,7 @@ describe("index", () => {
         [oddTreeEntries[2], oddTreeEntries[3]],
         [oddTreeEntries[4], oddTreeEntries[5]],
       ];
-      for await (const entries of range(blockstore, oddTree, [
+      for await (const entries of range(storeOf(blockstore), oddTree, [
         "MIN_KEY",
         "MAX_KEY",
       ])) {
@@ -155,7 +160,7 @@ describe("index", () => {
 
       expect(emptryTree).to.not.deep.equal(tree);
 
-      for await (const diff of merge(blockstore, emptryTree, tree)) {
+      for await (const diff of merge(storeOf(blockstore), emptryTree, tree)) {
         expect(diff.entries[0]).to.deep.equal([null, entry]);
         expect(diff.buckets[0]).to.deep.equal([emptryTree.root, null]);
         expect(diff.buckets[1]).to.deep.equal([null, tree.root]);
@@ -180,7 +185,7 @@ describe("index", () => {
       expect(tree).to.not.deep.equal(tree2);
 
       for await (const diff of merge(
-        blockstore,
+        storeOf(blockstore),
         tree,
         tree2,
         undefined,
@@ -205,10 +210,10 @@ describe("index", () => {
       const { cid, bytes } = tree.root.getAddressed();
 
       for await (const cids of sync(
-        localBlockstore,
+        storeOf(localBlockstore),
         target,
         tree,
-        blockstore,
+        storeOf(blockstore),
       )) {
         expect(cids).to.deep.equal([cid]);
       }
@@ -229,7 +234,12 @@ describe("index", () => {
 
       const { cid, bytes } = tree.root.getAddressed();
 
-      for await (const _ of sync(localBlockstore, target, tree, blockstore)) {
+      for await (const _ of sync(
+        storeOf(localBlockstore),
+        target,
+        tree,
+        storeOf(blockstore),
+      )) {
         // drain
       }
 

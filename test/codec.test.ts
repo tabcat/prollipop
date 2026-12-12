@@ -1,19 +1,23 @@
 import { encode } from "@ipld/dag-cbor";
-import { sha256 } from "@noble/hashes/sha2.js";
+import { sha256, sha512 } from "@noble/hashes/sha2.js";
 import { describe, expect, it } from "vitest";
+import { createIsBoundary } from "../src/boundary.js";
 import {
   EncodedEntry,
   decodeBucket,
+  decodeBucketBytes,
   decodeEntries,
   encodeBucket,
   encodeEntries,
   isBucket,
   isEncodedEntry,
   isEntry,
+  placeBucket,
   validateEntries,
   validateEntriesLength,
 } from "../src/codec.js";
 import { MAX_LEVEL } from "../src/constants.js";
+import { treeResolver } from "../src/hashers.js";
 import { DefaultBucket } from "../src/impls.js";
 import { Entry } from "../src/interface.js";
 import {
@@ -487,6 +491,59 @@ describe("codec", () => {
         testHashers,
       );
       expect(decoded.entries).toEqual(bucket.entries);
+    });
+
+    it("leaves the bucket's place to placeBucket", () => {
+      // a level 0 bucket whose last entry does not close: fine for a head
+      const isBoundary = createIsBoundary(testHashers.boundary, 32, 0);
+      const entries: Entry[] = [];
+      for (let id = 0; entries.length < 2; id++) {
+        const e = createEntry(id);
+        if (!isBoundary(e)) entries.push(e);
+      }
+      const head = { isTail: false, isHead: true };
+      const placed = encodeBucket(32, 0, entries, head, testHashers);
+      const decoded = decodeBucketBytes(placed, treeResolver(testHashers));
+
+      expect(placeBucket(decoded, head, testHashers).getContext()).toEqual(
+        head,
+      );
+      expect(() =>
+        placeBucket(decoded, { isTail: false, isHead: false }, testHashers),
+      ).toThrow("Last entry must close the bucket");
+      expect(() =>
+        placeBucket(decoded, head, testHashers, {
+          range: ["MIN_KEY", entries[0]!.key],
+        }),
+      ).toThrow("Last entry must equal max key range.");
+      expect(() =>
+        placeBucket(decoded, head, testHashers, {
+          range: [entries[0]!.key, entries[1]!.key],
+        }),
+      ).toThrow("Entry must be greater than min key range.");
+      expect(() =>
+        placeBucket(decoded, head, testHashers, {
+          prefix: { average: 4, level: 0 },
+        }),
+      ).toThrow("prefix mismatch.");
+    });
+
+    it("placeBucket rejects a bucket made with other hashers", () => {
+      const sha512Hasher = { code: 0x13, encode: sha512 };
+      const decoded = decodeBucketBytes(addressed, treeResolver(testHashers));
+      const context = { isTail: false, isHead: true };
+      expect(() =>
+        placeBucket(decoded, context, {
+          bucket: testHashers.bucket,
+          boundary: sha512Hasher,
+        }),
+      ).toThrow("boundary hash mismatch");
+      expect(() =>
+        placeBucket(decoded, context, {
+          bucket: sha512Hasher,
+          boundary: testHashers.boundary,
+        }),
+      ).toThrow("with the tree's bucket hash");
     });
 
     // cbor helpers for hand-built, non-canonical encodings

@@ -15,6 +15,7 @@ import type { Bucket, ProllyTree } from "../src/interface.js";
 import type { Update } from "../src/mutate.js";
 import { testHashers } from "./helpers/hashers.js";
 import { referenceBuild } from "./helpers/reference.js";
+import { storeOf } from "./helpers/store.js";
 import { numberToBytes, valueOf } from "./helpers/utils.js";
 
 const mulberry32 = (seed: number) => () => {
@@ -37,7 +38,7 @@ async function collect(
   updates: Update[][] | AsyncIterable<Update[]>,
 ): Promise<ProllyTreeDiff[]> {
   const yields: ProllyTreeDiff[] = [];
-  for await (const d of mutate(blockstore, tree, updates)) {
+  for await (const d of mutate(storeOf(blockstore), tree, updates)) {
     yields.push(d);
     for (const [, a] of d.buckets) {
       if (a != null) {
@@ -173,7 +174,7 @@ describe("streaming mutate", () => {
       }
     }
     const sentAtYield: number[] = [];
-    for await (const d of mutate(blockstore, tree, updates())) {
+    for await (const d of mutate(storeOf(blockstore), tree, updates())) {
       sentAtYield.push(sent);
       for (const [, a] of d.buckets) {
         if (a != null) {

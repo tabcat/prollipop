@@ -4,7 +4,13 @@
  */
 
 import { afterAll, bench, describe } from "vitest";
-import { cloneTree, range, search, sync } from "../src/index.js";
+import {
+  cloneTree,
+  createBucketStore,
+  range,
+  search,
+  sync,
+} from "../src/index.js";
 import type { ProllyTree } from "../src/interface.js";
 import { tempLevel, type TempLevel } from "./helpers/level.js";
 import { OverlayBlockstore, pooled } from "./helpers/overlay.js";
@@ -50,15 +56,22 @@ for (const n of SIZES) {
       return [...ids].sort((a, b) => a - b).map((k) => keyOf(k));
     };
     bench("search 1 key", async () => {
-      await drain(search(source.store, tree, [randomKeys(1)]));
+      await drain(
+        search(createBucketStore(source.store), tree, [randomKeys(1)]),
+      );
     });
     bench("search 100 keys", async () => {
-      await drain(search(source.store, tree, [randomKeys(100)]));
+      await drain(
+        search(createBucketStore(source.store), tree, [randomKeys(100)]),
+      );
     });
     bench("range of 1000 entries", async () => {
       const start = 2 * Math.floor(random() * (n - 1000));
       await drain(
-        range(source.store, tree, [keyOf(start), keyOf(start + 2000)]),
+        range(createBucketStore(source.store), tree, [
+          keyOf(start),
+          keyOf(start + 2000),
+        ]),
       );
     });
   });
@@ -86,7 +99,12 @@ for (const n of SIZES) {
         async () => {
           const { store } = fresh.take();
           await drain(
-            sync(store, cloneTree(targetTree), ahead.get(k)!, source.store),
+            sync(
+              createBucketStore(store),
+              cloneTree(targetTree),
+              ahead.get(k)!,
+              createBucketStore(source.store),
+            ),
           );
         },
         fresh.benchOptions,

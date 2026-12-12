@@ -4,7 +4,7 @@ import { CID } from "multiformats/cid";
 import { create as createDigest } from "multiformats/hashes/digest";
 import { identity } from "multiformats/hashes/identity";
 import { DefaultEntry } from "../../src/impls.js";
-import { createEmptyTree, mutate } from "../../src/index.js";
+import { createBucketStore, createEmptyTree, mutate } from "../../src/index.js";
 import type {
   Entry,
   Hasher,
@@ -95,7 +95,7 @@ export const entriesOf = (
       (k) => new DefaultEntry(keyOf(k, options.keySize), valueFor(k, options)),
     );
 
-type Store = Pick<Blockstore, "get" | "put">;
+type Store = Pick<Blockstore, "get" | "has" | "put">;
 
 /**
  * Runs one mutate and stores the buckets it adds. Returns the number of
@@ -110,7 +110,11 @@ export const applyAll = async (
     updates.length > 0 && Array.isArray(updates[0]) ? updates : [updates]
   ) as Update[][];
   let stored = 0;
-  for await (const { buckets } of mutate(blockstore, tree, batches)) {
+  for await (const { buckets } of mutate(
+    createBucketStore(blockstore),
+    tree,
+    batches,
+  )) {
     const puts: Promise<unknown>[] = [];
     for (const [, added] of buckets) {
       if (added == null) continue;

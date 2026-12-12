@@ -14,6 +14,7 @@ import {
 import { DefaultEntry } from "../src/impls.js";
 import { createEmptyTree, mutate } from "../src/index.js";
 import { testHashers } from "./helpers/hashers.js";
+import { storeOf } from "./helpers/store.js";
 import { numberToBytes, valueOf } from "./helpers/utils.js";
 
 const entryOf = (k: number, v = 0) =>
@@ -36,7 +37,7 @@ class Flaky extends MemoryBlockstore {
 
 async function build(bs: MemoryBlockstore, n: number, average = 4) {
   const tree = createEmptyTree({ hashers: testHashers, average });
-  for await (const d of mutate(bs, tree, [
+  for await (const d of mutate(storeOf(bs), tree, [
     Array.from({ length: n }, (_, i) => entryOf(i * 2)),
   ]))
     for (const [, a] of d.buckets)
@@ -48,7 +49,7 @@ describe("cursor moves", () => {
   it("a failed move releases the cursor lock", async () => {
     const bs = new Flaky();
     const tree = await build(bs, 400);
-    const cursor = createCursor(bs, tree);
+    const cursor = createCursor(storeOf(bs), tree);
     bs.failGets = 1;
     await expect(skipToKey(cursor, numberToBytes(300), 0)).rejects.toThrow();
     expect(cursor.isLocked).toBe(false);
@@ -61,7 +62,7 @@ describe("cursor moves", () => {
     const bs = new Flaky();
     const tree = await build(bs, 2000);
     expect(tree.root.level).toBeGreaterThan(2);
-    const cursor = createCursor(bs, tree);
+    const cursor = createCursor(storeOf(bs), tree);
     await resetToKey(cursor, numberToBytes(1500), 0);
     bs.gets = 0;
     await resetToKey(cursor, numberToBytes(1502), 0);
@@ -74,7 +75,7 @@ describe("cursor moves", () => {
     const root = tree.root;
     expect(root.entries.length).toBeGreaterThan(1);
     const after = num(root.entries[0]!.key); // keys of entry 1's subtree are above this
-    const cursor = createCursor(bs, tree);
+    const cursor = createCursor(storeOf(bs), tree);
     await skipToKey(cursor, root.entries[1]!.key, root.level);
     await skipToKey(cursor, numberToBytes(0), 0);
     expect(num(getCurrentEntry(cursor).key)).toBeGreaterThan(after);

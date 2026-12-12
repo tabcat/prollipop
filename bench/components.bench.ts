@@ -14,7 +14,7 @@ import {
   skipToKey,
 } from "../src/cursor/index.js";
 import { DefaultEntry } from "../src/impls.js";
-import { cloneTree, diff } from "../src/index.js";
+import { cloneTree, createBucketStore, diff } from "../src/index.js";
 import type { ProllyTree } from "../src/interface.js";
 import {
   applyAll,
@@ -61,7 +61,7 @@ describe("bucket codec", async () => {
   for (const average of [4, 32, 256]) {
     const s = new MemoryBlockstore();
     const tree = await buildTree(s, average * 64, { average });
-    const cursor = createCursor(s, tree);
+    const cursor = createCursor(createBucketStore(s), tree);
     await skipToKey(cursor, keyOf(average * 64), 0);
     const bucket = getCurrentBucket(cursor);
     const n = bucket.entries.length;
@@ -86,11 +86,11 @@ for (const n of SIZES) {
   describe(`cursor (${n} entries)`, () => {
     const random = rng(7);
     bench("skipToKey a random key", async () => {
-      const cursor = createCursor(store, tree);
+      const cursor = createCursor(createBucketStore(store), tree);
       await skipToKey(cursor, keyOf(2 * Math.floor(random() * n)), 0);
     });
     bench("nextBucket across 100 leaves", async () => {
-      const cursor = createCursor(store, tree);
+      const cursor = createCursor(createBucketStore(store), tree);
       await skipToKey(cursor, keyOf(0), 0);
       for (let i = 0; i < 100; i++) await nextBucket(cursor, 0);
     });
@@ -109,7 +109,7 @@ for (const n of SIZES) {
     for (const k of EDITS) {
       const other = edited.get(`${n}/${k}`)!;
       bench(`${k} edits apart`, async () => {
-        await drain(diff(store, tree, other));
+        await drain(diff(createBucketStore(store), tree, other));
       });
     }
   });

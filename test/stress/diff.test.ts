@@ -5,6 +5,7 @@ import { compareBuckets, compareBytes } from "../../src/compare.js";
 import { BucketDiff, EntryDiff, diff } from "../../src/diff.js";
 import { Entry } from "../../src/interface.js";
 import { blockstore } from "../helpers/constants.js";
+import { storeOf } from "../helpers/store.js";
 import { trees } from "./trees.js";
 
 export async function checkDiffs(
@@ -20,7 +21,11 @@ export async function checkDiffs(
   const actualEntryDiffs: EntryDiff[] = [];
   const actualBucketDiffs: BucketDiff[] = [];
 
-  for await (const { entries, buckets } of diff(blockstore, tree1, tree2)) {
+  for await (const { entries, buckets } of diff(
+    storeOf(blockstore),
+    tree1,
+    tree2,
+  )) {
     for (const diff of entries) {
       actualEntryDiffs.push(diff);
     }

@@ -5,6 +5,7 @@ import { search } from "../../src/index.js";
 import { KeyLike } from "../../src/interface.js";
 import { toKey } from "../../src/utils.js";
 import { blockstore } from "../helpers/constants.js";
+import { storeOf } from "../helpers/store.js";
 import { trees } from "./trees.js";
 
 const checkSearch = async (
@@ -18,7 +19,9 @@ const checkSearch = async (
 
   const result: KeyLike[] = [];
 
-  for await (const entry of search(blockstore, tree1, [states2.entries])) {
+  for await (const entry of search(storeOf(blockstore), tree1, [
+    states2.entries,
+  ])) {
     result.push(...entry);
   }
 

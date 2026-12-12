@@ -11,6 +11,7 @@ import { cloneTree, merge } from "../../src/index.js";
 import { Entry } from "../../src/interface.js";
 import { toKey } from "../../src/utils.js";
 import { blockstore } from "../helpers/constants.js";
+import { storeOf } from "../helpers/store.js";
 import { trees } from "./trees.js";
 
 const checkMerge = async (
@@ -24,7 +25,7 @@ const checkMerge = async (
   const tree2 = states2.tree;
   const clone1 = cloneTree(tree1);
 
-  for await (const diff of merge(blockstore, clone1, tree2)) {
+  for await (const diff of merge(storeOf(blockstore), clone1, tree2)) {
     for (const [_, added] of diff.buckets) {
       if (added) {
         const { cid, bytes } = added.getAddressed();
@@ -38,7 +39,7 @@ const checkMerge = async (
   for await (const _ of ensureSortedKeysIterable([states2.entries])) {
   }
 
-  const cursor = createCursor(blockstore, clone1);
+  const cursor = createCursor(storeOf(blockstore), clone1);
   await nextBucket(cursor, 0);
 
   const result: Entry[] = [];

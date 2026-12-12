@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadTree } from "../../src/index.js";
+import { createBucketStore, loadTree } from "../../src/index.js";
 import type { ProllyTree } from "../../src/interface.js";
 import { tempLevel, type TempLevel } from "../helpers/level.js";
 import {
@@ -76,6 +76,8 @@ export const openFixture = async (
   const { root } = JSON.parse(await readFile(`${path}.json`, "utf8"));
   const store = new LevelBlockstore(path);
   await store.open();
-  const tree = await loadTree(store, CID.parse(root), { hashers: hasherList });
+  const tree = await loadTree(createBucketStore(store), CID.parse(root), {
+    hashers: hasherList,
+  });
   return { store, tree, close: () => store.close() };
 };

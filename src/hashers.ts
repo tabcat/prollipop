@@ -1,7 +1,10 @@
 import { code as cborCode } from "@ipld/dag-cbor";
 import { CID } from "multiformats/cid";
 import { create as createMultihashDigest } from "multiformats/hashes/digest";
-import type { Hasher } from "./interface.js";
+import type { Hasher, HasherResolver, TreeHashers } from "./interface.js";
+
+const noHasher = (code: number): Error =>
+  new Error(`no hasher for multihash code 0x${code.toString(16)}`);
 
 /**
  * The hasher in `hashers` for a multihash code, checked with
@@ -10,7 +13,7 @@ import type { Hasher } from "./interface.js";
 export const resolveHasher = (code: number, hashers: Hasher[]): Hasher => {
   const hasher = hashers.find((h) => h.code === code);
   if (hasher == null) {
-    throw new Error(`no hasher for multihash code 0x${code.toString(16)}`);
+    throw noHasher(code);
   }
   validateHasher(hasher);
   return hasher;
@@ -59,3 +62,25 @@ export const bucketCid = (bytes: Uint8Array, hasher: Hasher): CID =>
     cborCode,
     createMultihashDigest(hasher.code, hasher.encode(bytes)),
   );
+
+/**
+ * A resolver for a tree's own hashers.
+ */
+export const treeResolver =
+  (hashers: TreeHashers): HasherResolver =>
+  (code: number): Hasher => {
+    if (code === hashers.bucket.code) return hashers.bucket;
+    if (code === hashers.boundary.code) return hashers.boundary;
+    throw noHasher(code);
+  };
+
+const checkedBoundaryHashers = new WeakSet<Hasher>();
+
+/**
+ * {@link validateBoundaryHasher}, run once per hasher.
+ */
+export const checkBoundaryHasher = (hasher: Hasher): void => {
+  if (checkedBoundaryHashers.has(hasher)) return;
+  validateBoundaryHasher(hasher);
+  checkedBoundaryHashers.add(hasher);
+};

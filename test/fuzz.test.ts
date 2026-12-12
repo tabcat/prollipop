@@ -27,6 +27,7 @@ import type { Entry, KeyLike, ProllyTree } from "../src/interface.js";
 import { Update } from "../src/mutate.js";
 import { testHasherList, testHashers } from "./helpers/hashers.js";
 import { referenceBuild, referenceEntryDiff } from "./helpers/reference.js";
+import { storeOf } from "./helpers/store.js";
 import {
   getBytes,
   numberToBytes,
@@ -68,7 +69,7 @@ async function store(
   const removed = new Set<string>();
   const added = new Set<string>();
   const entries: [Entry | null, Entry | null][] = [];
-  for await (const d of mutate(bs, tree, updates)) {
+  for await (const d of mutate(storeOf(bs), tree, updates)) {
     entries.push(...d.entries);
     for (const [r, a] of d.buckets) {
       if (r) removed.add(hex(r.getAddressed().cid.multihash.digest));
@@ -252,7 +253,9 @@ async function oneRun(seed: number) {
     const entries: [Entry | null, Entry | null][] = [];
     const removed = new Set<string>();
     const added = new Set<string>();
-    for await (const d of diff(bs, tree, other, undefined, { concurrency })) {
+    for await (const d of diff(storeOf(bs), tree, other, undefined, {
+      concurrency,
+    })) {
       entries.push(...d.entries);
       for (const [r, a] of d.buckets) {
         if (r) removed.add(hex(r.getAddressed().cid.multihash.digest));
@@ -277,7 +280,9 @@ async function oneRun(seed: number) {
       ),
     ].sort((a, b) => a - b);
     const found: KeyLike[] = [];
-    for await (const r of search(bs, tree, [keys.map((k) => numberToBytes(k))]))
+    for await (const r of search(storeOf(bs), tree, [
+      keys.map((k) => numberToBytes(k)),
+    ]))
       found.push(...r);
     const l = label("search");
     expect(found.length, l).toBe(keys.length);
@@ -290,7 +295,7 @@ async function oneRun(seed: number) {
     const lo = Math.floor(rnd() * space);
     const hi = lo + Math.floor(rnd() * space);
     const got: number[] = [];
-    for await (const es of range(bs, tree, [
+    for await (const es of range(storeOf(bs), tree, [
       numberToBytes(lo),
       numberToBytes(hi),
     ]))
@@ -315,7 +320,7 @@ async function oneRun(seed: number) {
     const target = cloneTree(tree);
     const pickSource = rnd() < 0.5;
     for await (const d of merge(
-      bs,
+      storeOf(bs),
       target,
       other,
       undefined,
@@ -343,7 +348,9 @@ async function oneRun(seed: number) {
       await local.put(cid, await getBytes(bs, cid));
     }
     const target = cloneTree(tree);
-    for await (const _ of sync(local, target, other, bs, { concurrency })) {
+    for await (const _ of sync(storeOf(local), target, other, storeOf(bs), {
+      concurrency,
+    })) {
       // drain
     }
     // every bucket of the source tree is now stored locally
@@ -351,10 +358,14 @@ async function oneRun(seed: number) {
       const cid = sha256Cid(Uint8Array.from(Buffer.from(d, "hex")));
       expect(await local.has(cid), label("sync stores " + d)).toBe(true);
     }
-    const reloaded = await loadTree(local, target.root.getAddressed().cid, {
-      hashers: testHasherList,
-    });
-    for await (const d of diff(local, reloaded, other, bs)) {
+    const reloaded = await loadTree(
+      storeOf(local),
+      target.root.getAddressed().cid,
+      {
+        hashers: testHasherList,
+      },
+    );
+    for await (const d of diff(storeOf(local), reloaded, other, storeOf(bs))) {
       expect(d.entries.length + d.buckets.length, label("sync")).toBe(0);
     }
   }

@@ -10,6 +10,7 @@ import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import {
   cloneTree,
+  createBucketStore,
   createEmptyTree,
   diff,
   range,
@@ -79,12 +80,14 @@ const probe = async (
 ) => {
   store.reset();
   const keys = randomKeys(n, searchKeys, 11, options.keySize);
-  const [searchMs] = await timed(() => drain(search(store, tree, [keys])));
+  const [searchMs] = await timed(() =>
+    drain(search(createBucketStore(store), tree, [keys])),
+  );
   const searchGets = store.gets;
   const start = Math.floor(rng(12)() * Math.max(1, n - 1000));
   const [rangeMs] = await timed(() =>
     drain(
-      range(store, tree, [
+      range(createBucketStore(store), tree, [
         keyOf(2 * start, options.keySize),
         keyOf(2 * (start + 1000), options.keySize),
       ]),
@@ -184,7 +187,10 @@ const values: Ramp = {
       const before = heapNow();
       const entries: unknown[] = [];
       const [rangeAllMs] = await timed(async () => {
-        for await (const batch of range(store, tree, ["MIN_KEY", "MAX_KEY"])) {
+        for await (const batch of range(createBucketStore(store), tree, [
+          "MIN_KEY",
+          "MAX_KEY",
+        ])) {
           entries.push(...batch);
         }
       });
@@ -256,7 +262,11 @@ const diffDistance: Ramp = {
     );
     const { value: diffs, ...op } = await operation(async () => {
       let diffs = 0;
-      for await (const d of diff(store, fixture.tree, other)) {
+      for await (const d of diff(
+        createBucketStore(store),
+        fixture.tree,
+        other,
+      )) {
         diffs += d.entries.length;
       }
       return diffs;
@@ -328,7 +338,13 @@ const networkRamp = (from: "scratch" | "behind"): Ramp => ({
     const target = new MeteredBlockstore(prepared.targetStore);
     const { value: _, ...op } = await operation(() =>
       drain(
-        sync(target, prepared.target, prepared.source, peer, { concurrency }),
+        sync(
+          createBucketStore(target),
+          prepared.target,
+          prepared.source,
+          createBucketStore(peer),
+          { concurrency },
+        ),
       ),
     );
     const result = {

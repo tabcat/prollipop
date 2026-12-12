@@ -47,8 +47,8 @@ import { DefaultBucket, DefaultEntry } from "./impls.js";
 import {
   AbortOptions,
   AwaitIterable,
-  Blockfetcher,
   Bucket,
+  BucketFetcher,
   ComparableKey,
   Context,
   Entry,
@@ -461,12 +461,12 @@ interface LevelSource {
 }
 
 const cursorSource = (
-  blockstore: Blockfetcher,
+  store: BucketFetcher,
   tree: ProllyTree,
   level: number,
   options?: AbortOptions,
 ): LevelSource => {
-  const cursor = createCursor(blockstore, tree, options);
+  const cursor = createCursor(store, tree, options);
   let located = false;
 
   const current = (): OldBucket => {
@@ -493,7 +493,7 @@ const cursorSource = (
       await nextBucket(cursor, level);
       return current();
     },
-    fork: () => cursorSource(blockstore, tree, level, options),
+    fork: () => cursorSource(store, tree, level, options),
   };
 };
 
@@ -766,14 +766,14 @@ async function countUntouched(
  * Updates must be sorted by key with at most one update per key, across all
  * the provided arrays. They are read as they arrive.
  *
- * @param blockstore - holds the tree's buckets
+ * @param store - holds the tree's buckets
  * @param tree
  * @param updates
  * @param options - an abort signal, checked between windows and bucket
  * reads; an abort rejects and leaves the tree unchanged.
  */
 export async function* mutate(
-  blockstore: Blockfetcher,
+  store: BucketFetcher,
   tree: ProllyTree,
   updates: AwaitIterable<Update[]>,
   options?: AbortOptions,
@@ -781,7 +781,7 @@ export async function* mutate(
   options?.signal?.throwIfAborted();
 
   const steps = mutateSteps(
-    blockstore,
+    store,
     { root: tree.root, hashers: tree.hashers },
     updates,
     options,
@@ -803,21 +803,21 @@ export async function* mutate(
 }
 
 async function* mutateSteps(
-  blockstore: Blockfetcher,
+  store: BucketFetcher,
   tree: ProllyTree,
   updates: AwaitIterable<Update[]>,
   options?: AbortOptions,
 ): AsyncGenerator<ProllyTreeDiff, Bucket> {
   const input = new UpdateReader(ensureSortedKeysIterable(updates));
   try {
-    return yield* mutateLevels(blockstore, tree, input, options);
+    return yield* mutateLevels(store, tree, input, options);
   } finally {
     await input.close();
   }
 }
 
 async function* mutateLevels(
-  blockstore: Blockfetcher,
+  store: BucketFetcher,
   tree: ProllyTree,
   input: UpdateReader,
   options?: AbortOptions,
@@ -841,7 +841,7 @@ async function* mutateLevels(
   while (newRoot == null) {
     const source =
       level <= rootLevel
-        ? cursorSource(blockstore, tree, level, options)
+        ? cursorSource(store, tree, level, options)
         : virtualSource(virtual);
 
     // rebuild the level, yielding window by window
@@ -937,7 +937,7 @@ async function* mutateLevels(
         if (node.bucket.level - 1 > root.level) {
           pushAll(
             below,
-            await loadChildren(blockstore, node, tree.hashers, options),
+            await loadChildren(store, node, tree.hashers, options),
           );
         }
       }

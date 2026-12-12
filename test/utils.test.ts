@@ -26,6 +26,7 @@ import {
 } from "./helpers/constants.js";
 import { testHashers } from "./helpers/hashers.js";
 import { oddTree, oddTreeState } from "./helpers/odd-tree.js";
+import { storeOf } from "./helpers/store.js";
 import { createEntry, createKey } from "./helpers/utils.js";
 
 vi.mock("../src/boundary.js");
@@ -140,7 +141,7 @@ describe("utils", () => {
       const { cid } = oddTree.root.getAddressed();
       expect(
         await loadBucket(
-          blockstore,
+          storeOf(blockstore),
           cid,
           { isTail: true, isHead: true },
           testHashers,
@@ -151,7 +152,7 @@ describe("utils", () => {
     it("returns a head bucket from a blockstore", async () => {
       expect(
         await loadBucket(
-          blockstore,
+          storeOf(blockstore),
           oddTree.root.entries[2]!.val,
           { isTail: false, isHead: true },
           testHashers,
@@ -163,7 +164,7 @@ describe("utils", () => {
       const blockstore = new MemoryBlockstore();
       await expect(() =>
         loadBucket(
-          blockstore,
+          storeOf(blockstore),
           bucket.getAddressed().cid,
           { isTail: true, isHead: true },
           testHashers,

@@ -11,6 +11,7 @@ import { createEmptyTree, mutate, sync } from "../src/index.js";
 import type { Entry, ProllyTree } from "../src/interface.js";
 import { testHashers } from "./helpers/hashers.js";
 import { referenceBuild, referenceEntryDiff } from "./helpers/reference.js";
+import { storeOf } from "./helpers/store.js";
 import { numberToBytes, valueOf } from "./helpers/utils.js";
 
 const hex = (u: Uint8Array) => Buffer.from(u).toString("hex");
@@ -46,7 +47,7 @@ async function build(
   average = 4,
 ): Promise<ProllyTree> {
   const tree = createEmptyTree({ hashers: testHashers, average });
-  for await (const d of mutate(bs, tree, [entries]))
+  for await (const d of mutate(storeOf(bs), tree, [entries]))
     for (const [, a] of d.buckets)
       if (a != null) {
         const { cid, bytes } = a.getAddressed();
@@ -76,7 +77,9 @@ describe("diff streaming", () => {
       const removed = new Set<string>();
       const added = new Set<string>();
       let yields = 0;
-      for await (const d of diff(bs, left, right, undefined, { concurrency })) {
+      for await (const d of diff(storeOf(bs), left, right, undefined, {
+        concurrency,
+      })) {
         yields++;
         expect(d.buckets.length).toBeLessThanOrEqual(concurrency);
         entries.push(...d.entries);
@@ -112,7 +115,7 @@ describe("diff streaming", () => {
     const left = createEmptyTree({ hashers: testHashers, average: 4 });
     const right = await build(bs, leftEntries);
     let entryYields = 0;
-    for await (const d of diff(bs, left, right, undefined, {
+    for await (const d of diff(storeOf(bs), left, right, undefined, {
       concurrency: 4,
     })) {
       if (d.entries.length > 0) entryYields++;
@@ -126,7 +129,7 @@ describe("diff streaming", () => {
     for (const concurrency of [0, -1, 1.5, Number.NaN]) {
       await expect(
         (async () => {
-          for await (const _ of diff(bs, tree, tree, undefined, {
+          for await (const _ of diff(storeOf(bs), tree, tree, undefined, {
             concurrency,
           }));
         })(),
@@ -144,9 +147,15 @@ describe("diff streaming", () => {
       target.root.getAddressed().cid,
       target.root.getAddressed().bytes,
     );
-    for await (const cids of sync(local, target, source, remote, {
-      concurrency: 2,
-    })) {
+    for await (const cids of sync(
+      storeOf(local),
+      target,
+      source,
+      storeOf(remote),
+      {
+        concurrency: 2,
+      },
+    )) {
       expect(cids.length).toBeLessThanOrEqual(2);
     }
     expect(remote.maxInFlight).toBeLessThanOrEqual(2);

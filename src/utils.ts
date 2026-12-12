@@ -1,19 +1,19 @@
-import { decode } from "@ipld/dag-cbor";
 import { CID } from "multiformats/cid";
 import { concat } from "uint8arrays";
-import { decodeBucket, encodeBucket, Expected } from "./codec.js";
+import { encodeBucket, Expected, placeBucket } from "./codec.js";
 import { compareKeys } from "./compare.js";
-import { BUCKET_VERSION } from "./constants.js";
-import { validateBoundaryHasher } from "./hashers.js";
+import { treeResolver } from "./hashers.js";
 import { DefaultBucket, DefaultEntry } from "./impls.js";
 import {
   AbortOptions,
   Blockfetcher,
   Bucket,
+  BucketFetcher,
   ComparableKey,
   Context,
   Entry,
   Hasher,
+  HasherResolver,
   KeyLike,
   KeyRange,
   Prefix,
@@ -122,84 +122,61 @@ async function readBlock(
 }
 
 /**
- * Fetches a bucket from the provided blockstore and checks it against its
- * CID, context and, when given, its expected prefix and key range.
+ * Fetches a bucket and checks it against its place in the tree: its
+ * context and, when given, its expected prefix and key range.
  *
- * @param blockstore
+ * @param fetcher
  * @param cid
  * @param context
  * @param hashers - the tree's hashers
  * @param expected
- * @param options - an abort signal, passed to the blockstore read
+ * @param options - an abort signal, passed to the fetcher
  */
 export async function loadBucket(
-  blockstore: Blockfetcher,
+  fetcher: BucketFetcher,
   cid: CID,
   context: Context,
   hashers: TreeHashers,
   expected?: Expected,
   options?: AbortOptions,
 ): Promise<Bucket> {
-  // decodeBucket checks that the bytes match the CID
-  const bytes = await fetchBucket(blockstore, cid, options);
-  return decodeBucket({ bytes, cid }, context, hashers, expected);
+  options?.signal?.throwIfAborted();
+  const decoded = await fetcher.get(cid, treeResolver(hashers), options);
+  return placeBucket(decoded, context, hashers, expected);
 }
 
 /**
  * Fetches and checks a tree's root bucket, taking the boundary hasher from
  * the bucket's `mh` field (resolved with `resolve`).
  *
- * @param blockstore
+ * @param fetcher
  * @param cid - the root bucket's CID
  * @param bucketHasher - the hasher of the CID's multihash
  * @param resolve - the hasher for a multihash code
- * @param options - an abort signal, passed to the blockstore read
+ * @param options - an abort signal, passed to the fetcher
  */
 export async function loadRootBucket(
-  blockstore: Blockfetcher,
+  fetcher: BucketFetcher,
   cid: CID,
   bucketHasher: Hasher,
-  resolve: (code: number) => Hasher,
+  resolve: HasherResolver,
   options?: AbortOptions,
 ): Promise<[Bucket, TreeHashers]> {
-  const bytes = await fetchBucket(blockstore, cid, options);
-  let fields: { v?: unknown; mh?: unknown } | null = null;
-  try {
-    fields = decode(bytes) as { v?: unknown; mh?: unknown } | null;
-  } catch {
-    // decodeBucket names the bucket when its bytes are not DAG-CBOR
-  }
-  let boundaryHasher = bucketHasher;
-  const { v, mh } = fields ?? {};
-  // otherwise decodeBucket rejects the bucket with its own error (an
-  // unsupported version, or an invalid bucket)
-  if (v === BUCKET_VERSION && typeof mh === "number" && Number.isInteger(mh)) {
-    try {
-      boundaryHasher = resolve(mh);
-    } catch (e) {
-      throw new Error(
-        `${(e as Error).message} (the boundary hash of root bucket ${cid}).`,
-        { cause: e },
-      );
-    }
-    validateBoundaryHasher(boundaryHasher);
-  }
+  options?.signal?.throwIfAborted();
+  const decoded = await fetcher.get(cid, resolve, options);
+  // the fetcher resolved and checked the boundary hasher already
   const hashers: TreeHashers = {
     bucket: bucketHasher,
-    boundary: boundaryHasher,
+    boundary: resolve(decoded.mh),
   };
-  const bucket = decodeBucket(
-    { bytes, cid },
-    { isTail: true, isHead: true },
-    hashers,
-  );
+  const bucket = placeBucket(decoded, { isTail: true, isHead: true }, hashers);
   return [bucket, hashers];
 }
 
 /**
  * Reads a bucket's bytes, naming the bucket when the read fails.
  */
-async function fetchBucket(
+export async function fetchBucket(
   blockstore: Blockfetcher,
   cid: CID,
   options?: AbortOptions,
@@ -238,14 +215,14 @@ export interface PlacedBucket {
  * Loads the children of a bucket, validating each against its place in the
  * tree (average, level, key range and context).
  *
- * @param blockstore
+ * @param fetcher
  * @param placed - the parent bucket and its rangeMin
  * @param hashers - the tree's hashers
  * @param options - an abort signal, passed to every read
  * @returns
  */
 export async function loadChildren(
-  blockstore: Blockfetcher,
+  fetcher: BucketFetcher,
   { bucket, rangeMin }: PlacedBucket,
   hashers: TreeHashers,
   options?: AbortOptions,
@@ -257,7 +234,7 @@ export async function loadChildren(
     entries.map(async (entry, i) => {
       const min = i === 0 ? rangeMin : entries[i - 1]!.key;
       const child = await loadBucket(
-        blockstore,
+        fetcher,
         entry.val,
         {
           isTail: isTail && i === 0,

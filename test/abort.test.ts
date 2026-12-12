@@ -19,6 +19,7 @@ import {
 } from "../src/index.js";
 import type { ProllyTree } from "../src/interface.js";
 import { testHasherList, testHashers } from "./helpers/hashers.js";
+import { storeOf } from "./helpers/store.js";
 import { numberToBytes, valueOf } from "./helpers/utils.js";
 
 const entryOf = (k: number, v: number) =>
@@ -53,7 +54,7 @@ class Deaf extends MemoryBlockstore {}
 async function build(ids: number[], average = 4) {
   const blockstore = new Watched();
   const tree = createEmptyTree({ hashers: testHashers, average });
-  for await (const d of mutate(blockstore, tree, [
+  for await (const d of mutate(storeOf(blockstore), tree, [
     ids.map((i) => entryOf(i, 0)),
   ])) {
     for (const [, a] of d.buckets) {
@@ -83,25 +84,27 @@ describe("abort signals", () => {
     const opts = { signal };
 
     await expect(
-      drain(mutate(blockstore, tree, [[entryOf(1, 9)]], opts)),
+      drain(mutate(storeOf(blockstore), tree, [[entryOf(1, 9)]], opts)),
     ).rejects.toThrow();
     await expect(
-      drain(diff(blockstore, tree, other, undefined, opts)),
+      drain(diff(storeOf(blockstore), tree, other, undefined, opts)),
     ).rejects.toThrow();
     await expect(
-      drain(search(blockstore, tree, [[numberToBytes(5)]], opts)),
+      drain(search(storeOf(blockstore), tree, [[numberToBytes(5)]], opts)),
     ).rejects.toThrow();
     await expect(
-      drain(range(blockstore, tree, ["MIN_KEY", "MAX_KEY"], opts)),
+      drain(range(storeOf(blockstore), tree, ["MIN_KEY", "MAX_KEY"], opts)),
     ).rejects.toThrow();
     await expect(
-      loadTree(blockstore, root, { ...opts, hashers: testHasherList }),
+      loadTree(storeOf(blockstore), root, { ...opts, hashers: testHasherList }),
     ).rejects.toThrow();
     await expect(
-      drain(merge(blockstore, tree, other, undefined, undefined, opts)),
+      drain(
+        merge(storeOf(blockstore), tree, other, undefined, undefined, opts),
+      ),
     ).rejects.toThrow();
     await expect(
-      drain(sync(blockstore, tree, other, undefined, opts)),
+      drain(sync(storeOf(blockstore), tree, other, undefined, opts)),
     ).rejects.toThrow();
   });
 
@@ -109,9 +112,14 @@ describe("abort signals", () => {
     const { blockstore, tree } = await build(ids);
     const controller = new AbortController();
     const other = cloneTree(tree);
-    for await (const d of mutate(blockstore, other, [[entryOf(1000, 9)]], {
-      signal: controller.signal,
-    })) {
+    for await (const d of mutate(
+      storeOf(blockstore),
+      other,
+      [[entryOf(1000, 9)]],
+      {
+        signal: controller.signal,
+      },
+    )) {
       for (const [, a] of d.buckets) {
         if (a != null) {
           await blockstore.put(a.getAddressed().cid, a.getAddressed().bytes);
@@ -120,10 +128,12 @@ describe("abort signals", () => {
     }
     blockstore.signals = [];
     await drain(
-      diff(blockstore, tree, other, undefined, { signal: controller.signal }),
+      diff(storeOf(blockstore), tree, other, undefined, {
+        signal: controller.signal,
+      }),
     );
     await drain(
-      search(blockstore, tree, [[numberToBytes(1500)]], {
+      search(storeOf(blockstore), tree, [[numberToBytes(1500)]], {
         signal: controller.signal,
       }),
     );
@@ -147,9 +157,14 @@ describe("abort signals", () => {
     };
     // mutate (its reads; the test stores the diffs itself, without a signal)
     const diffs = await drain(
-      mutate(blockstore, other, [[entryOf(1000, 9), entryOf(1500, 9)]], {
-        signal,
-      }),
+      mutate(
+        storeOf(blockstore),
+        other,
+        [[entryOf(1000, 9), entryOf(1500, 9)]],
+        {
+          signal,
+        },
+      ),
     );
     checkAll("mutate");
     for (const d of diffs)
@@ -161,12 +176,14 @@ describe("abort signals", () => {
             a.getAddressed().bytes,
           );
     blockstore.signals = [];
-    await drain(range(blockstore, tree, ["MIN_KEY", "MAX_KEY"], { signal }));
+    await drain(
+      range(storeOf(blockstore), tree, ["MIN_KEY", "MAX_KEY"], { signal }),
+    );
     checkAll("range");
-    await drain(diff(blockstore, tree, other, undefined, { signal }));
+    await drain(diff(storeOf(blockstore), tree, other, undefined, { signal }));
     checkAll("diff");
     await drain(
-      merge(blockstore, cloneTree(tree), other, undefined, undefined, {
+      merge(storeOf(blockstore), cloneTree(tree), other, undefined, undefined, {
         signal,
       }),
     );
@@ -174,10 +191,10 @@ describe("abort signals", () => {
     const local = new Watched();
     await drain(
       sync(
-        local,
+        storeOf(local),
         createEmptyTree({ hashers: testHashers, average: 4 }),
         other,
-        blockstore,
+        storeOf(blockstore),
         {
           signal,
         },
@@ -186,7 +203,7 @@ describe("abort signals", () => {
     expect(local.signals.length).toBeGreaterThan(0);
     expect(local.signals.every((s) => s === signal)).toBe(true);
     checkAll("sync");
-    await loadTree(blockstore, other.root.getAddressed().cid, {
+    await loadTree(storeOf(blockstore), other.root.getAddressed().cid, {
       signal,
       hashers: testHasherList,
     });
@@ -200,7 +217,7 @@ describe("abort signals", () => {
       await blockstore.put(cid, bytes);
     const tree = source.tree;
     const other = cloneTree(tree);
-    for await (const d of mutate(blockstore, other, [
+    for await (const d of mutate(storeOf(blockstore), other, [
       Array.from({ length: 40 }, (_, i) => entryOf(i * 50, 5)),
     ]))
       for (const [, a] of d.buckets)
@@ -223,17 +240,17 @@ describe("abort signals", () => {
     };
     await stopAfterFirst((signal) =>
       search(
-        blockstore,
+        storeOf(blockstore),
         tree,
         [[numberToBytes(5)], [numberToBytes(900)], [numberToBytes(1900)]],
         { signal },
       ),
     );
     await stopAfterFirst((signal) =>
-      range(blockstore, tree, ["MIN_KEY", "MAX_KEY"], { signal }),
+      range(storeOf(blockstore), tree, ["MIN_KEY", "MAX_KEY"], { signal }),
     );
     await stopAfterFirst((signal) =>
-      diff(blockstore, tree, other, undefined, { signal }),
+      diff(storeOf(blockstore), tree, other, undefined, { signal }),
     );
   });
 
@@ -253,7 +270,9 @@ describe("abort signals", () => {
       }
       await expect(
         drain(
-          mutate(blockstore, tree, updates(), { signal: controller.signal }),
+          mutate(storeOf(blockstore), tree, updates(), {
+            signal: controller.signal,
+          }),
         ),
       ).rejects.toThrow("stop");
       expect(hex(tree.root.getAddressed().cid.multihash.digest)).toBe(root);
@@ -279,7 +298,7 @@ describe("abort signals", () => {
     let yielded = 0;
     await expect(
       (async () => {
-        for await (const _ of mutate(blockstore, tree, updates(), {
+        for await (const _ of mutate(storeOf(blockstore), tree, updates(), {
           signal: controller.signal,
         })) {
           yielded++;
@@ -295,7 +314,7 @@ describe("abort signals", () => {
     const { blockstore, tree } = await build(ids);
     const source: ProllyTree = cloneTree(tree);
     const remote = new Watched();
-    for await (const d of mutate(blockstore, source, [
+    for await (const d of mutate(storeOf(blockstore), source, [
       ids.slice(0, 500).map((i) => entryOf(i, 3)),
     ])) {
       for (const [, a] of d.buckets) {
@@ -316,7 +335,11 @@ describe("abort signals", () => {
       if (n === 5) controller.abort(new Error("stop"));
     };
     await expect(
-      drain(sync(local, target, source, remote, { signal: controller.signal })),
+      drain(
+        sync(storeOf(local), target, source, storeOf(remote), {
+          signal: controller.signal,
+        }),
+      ),
     ).rejects.toThrow("stop");
     expect(hex(target.root.getAddressed().cid.multihash.digest)).toBe(before);
   });
@@ -326,9 +349,14 @@ describe("abort signals", () => {
     const controller = new AbortController();
     blockstore.signals = [];
     await drain(
-      mutate(blockstore, other, [ids.slice(1).map((i) => numberToBytes(i))], {
-        signal: controller.signal,
-      }),
+      mutate(
+        storeOf(blockstore),
+        other,
+        [ids.slice(1).map((i) => numberToBytes(i))],
+        {
+          signal: controller.signal,
+        },
+      ),
     );
     // the old levels above the new root are read to report them removed
     expect(tree.root.level - other.root.level).toBeGreaterThanOrEqual(2);
@@ -340,10 +368,12 @@ describe("abort signals", () => {
     const { blockstore, tree } = await build(ids);
     // empty the third leaf: the fourth keeps its digest but moves (its range
     // now starts at the second leaf's last key), so diff loads it to check it
-    const leaves = await drain(range(blockstore, tree, ["MIN_KEY", "MAX_KEY"]));
+    const leaves = await drain(
+      range(storeOf(blockstore), tree, ["MIN_KEY", "MAX_KEY"]),
+    );
     const other = cloneTree(tree);
     for (const d of await drain(
-      mutate(blockstore, other, [leaves[2]!.map((e) => e.key)]),
+      mutate(storeOf(blockstore), other, [leaves[2]!.map((e) => e.key)]),
     ))
       for (const [, a] of d.buckets)
         if (a != null)
@@ -355,7 +385,9 @@ describe("abort signals", () => {
     const controller = new AbortController();
     blockstore.signals = [];
     await drain(
-      diff(blockstore, tree, other, undefined, { signal: controller.signal }),
+      diff(storeOf(blockstore), tree, other, undefined, {
+        signal: controller.signal,
+      }),
     );
     expect(blockstore.signals.length).toBeGreaterThan(0);
     expect(blockstore.signals.every((s) => s === controller.signal)).toBe(true);

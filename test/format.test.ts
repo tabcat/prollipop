@@ -26,7 +26,7 @@ import {
   sync,
 } from "../src/index.js";
 import { Entry, Hasher, ProllyTree, TreeHashers } from "../src/interface.js";
-import { sha256, testHasherList, testHashers } from "./helpers/hashers.js";
+import { sha256, testHashers } from "./helpers/hashers.js";
 import { storeOf } from "./helpers/store.js";
 import {
   getBytes,
@@ -36,6 +36,8 @@ import {
 } from "./helpers/utils.js";
 
 const sha512: Hasher = { code: 0x13, encode: nobleSha512 };
+/** Every hasher the trees here use. */
+const all: Hasher[] = [sha256, sha512];
 
 const entries = (n: number): Entry[] =>
   Array.from(
@@ -48,7 +50,7 @@ const build = async (
   tree: ProllyTree,
   n: number,
 ): Promise<void> => {
-  for await (const { buckets } of mutate(storeOf(blockstore), tree, [
+  for await (const { buckets } of mutate(storeOf(blockstore, all), tree, [
     entries(n),
   ])) {
     for (const [, a] of buckets) {
@@ -62,9 +64,10 @@ const build = async (
 const readAll = async (
   blockstore: Blockstore,
   tree: ProllyTree,
+  hashers?: Hasher[],
 ): Promise<Entry[]> => {
   const out: Entry[] = [];
-  for await (const batch of range(storeOf(blockstore), tree, [
+  for await (const batch of range(storeOf(blockstore, hashers), tree, [
     "MIN_KEY",
     "MAX_KEY",
   ])) {
@@ -121,9 +124,9 @@ describe("bucket format", () => {
       unknown
     >;
     const cid = await storeAs(blockstore, { ...root, v: 2 });
-    await expect(
-      loadTree(storeOf(blockstore), cid, { hashers: testHasherList }),
-    ).rejects.toThrow("unsupported bucket version 2");
+    await expect(loadTree(storeOf(blockstore), cid)).rejects.toThrow(
+      "unsupported bucket version 2",
+    );
   });
 
   it("reports an unsupported version before resolving the root's mh", async () => {
@@ -135,9 +138,9 @@ describe("bucket format", () => {
       average: 32,
       entries: [],
     });
-    await expect(
-      loadTree(storeOf(blockstore), cid, { hashers: testHasherList }),
-    ).rejects.toThrow("unsupported bucket version 2");
+    await expect(loadTree(storeOf(blockstore), cid)).rejects.toThrow(
+      "unsupported bucket version 2",
+    );
   });
 
   it("names the root when its boundary hasher is missing", async () => {
@@ -148,9 +151,9 @@ describe("bucket format", () => {
     });
     await build(blockstore, tree, 50);
     const cid = tree.root.getAddressed().cid;
-    const error = await loadTree(storeOf(blockstore), cid, {
-      hashers: testHasherList,
-    }).catch((e: Error) => e);
+    const error = await loadTree(storeOf(blockstore), cid).catch(
+      (e: Error) => e,
+    );
     expect((error as Error).message).toContain(
       "no hasher for multihash code 0x13",
     );
@@ -177,9 +180,10 @@ describe("bucket format", () => {
     root.entries[0]![1] = badChild;
     const badRoot = await storeAs(blockstore, root);
 
-    const loaded = await loadTree(storeOf(blockstore), badRoot, {
-      hashers: [sha256, sha512],
-    });
+    const loaded = await loadTree(
+      storeOf(blockstore, [sha256, sha512]),
+      badRoot,
+    );
     const error = await readAll(blockstore, loaded).catch((e: Error) => e);
     expect(error).toBeInstanceOf(TypeError);
     expect((error as Error).message).toContain(badChild.toString());
@@ -204,19 +208,24 @@ describe("bucket format", () => {
       await build(a, source, 3_000);
       expect(source.root.mh).toBe(0x13);
       await drain(
-        sync(storeOf(b), createEmptyTree(options), source, storeOf(a)),
+        sync(
+          storeOf(b, all),
+          createEmptyTree(options),
+          source,
+          storeOf(a, all),
+        ),
       );
 
       const cid = source.root.getAddressed().cid;
       expect(cid.multihash.code).toBe(0x13);
-      const reloaded = await loadTree(storeOf(b), cid, { hashers: [sha512] });
-      expect(reloaded.hashers.boundary).toBe(sha512);
-      expect((await readAll(b, reloaded)).map((e) => e.key)).toEqual(
+      const reloaded = await loadTree(storeOf(b, [sha512]), cid);
+      expect(reloaded.root.mh).toBe(sha512.code);
+      expect((await readAll(b, reloaded, [sha512])).map((e) => e.key)).toEqual(
         entries(3_000).map((e) => e.key),
       );
-      await expect(
-        loadTree(storeOf(b), cid, { hashers: testHasherList }),
-      ).rejects.toThrow("no hasher for multihash code 0x13");
+      await expect(loadTree(storeOf(b), cid)).rejects.toThrow(
+        "no hasher for multihash code 0x13",
+      );
     } finally {
       await a.close();
       await b.close();
@@ -245,8 +254,8 @@ describe("bucket format", () => {
       average: 32,
       entries: [[numberToBytes(1), numberToBytes(1)]],
     });
-    await expect(
-      loadTree(storeOf(blockstore), cid, { hashers: testHasherList }),
-    ).rejects.toThrow(cid.toString());
+    await expect(loadTree(storeOf(blockstore), cid)).rejects.toThrow(
+      cid.toString(),
+    );
   });
 });

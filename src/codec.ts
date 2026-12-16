@@ -15,10 +15,15 @@
 
 import { code as cborCode, decode, encode } from "@ipld/dag-cbor";
 import { CID } from "multiformats/cid";
-import { IsBoundary, closes, createIsBoundary } from "./boundary.js";
+import { closes, createIsBoundary, IsBoundary } from "./boundary.js";
 import { compareBytes, compareKeys } from "./compare.js";
 import { BUCKET_VERSION, MAX_LEVEL, MAX_UINT32 } from "./constants.js";
-import { bucketCid, checkBoundaryHasher, treeResolver } from "./hashers.js";
+import {
+  bucketCid,
+  checkBoundaryHasher,
+  HasherResolver,
+  treeResolver,
+} from "./hashers.js";
 import { DefaultBucket, DefaultDecodedBucket, DefaultEntry } from "./impls.js";
 import type {
   Addressed,
@@ -27,7 +32,6 @@ import type {
   DecodedBucket,
   Entry,
   Hasher,
-  HasherResolver,
   KeyRange,
   Prefix,
   TreeHashers,

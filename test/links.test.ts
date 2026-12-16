@@ -20,7 +20,7 @@ import {
 } from "../src/index.js";
 import { Entry, ProllyTree } from "../src/interface.js";
 import { Update } from "../src/mutate.js";
-import { testHasherList, testHashers } from "./helpers/hashers.js";
+import { testHashers } from "./helpers/hashers.js";
 import { storeOf } from "./helpers/store.js";
 import {
   getBytes,
@@ -145,13 +145,7 @@ describe("CID links", () => {
         storeOf(a),
       ),
     );
-    const reloaded = await loadTree(
-      storeOf(b),
-      source.root.getAddressed().cid,
-      {
-        hashers: testHasherList,
-      },
-    );
+    const reloaded = await loadTree(storeOf(b), source.root.getAddressed().cid);
     const vals = (await readAll(b, reloaded)).map((e) => e.val);
     expect(vals.map((v) => v.bytes)).toEqual(forms.map((f) => f.bytes));
   });
@@ -213,9 +207,9 @@ describe("CID links", () => {
         const cid = sha256Cid(nobleSha256(bytes));
         await blockstore.put(cid, bytes);
 
-        await expect(
-          loadTree(storeOf(blockstore), cid, { hashers: testHasherList }),
-        ).rejects.toThrow(cid.toString());
+        await expect(loadTree(storeOf(blockstore), cid)).rejects.toThrow(
+          cid.toString(),
+        );
       });
     }
   });

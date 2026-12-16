@@ -14,7 +14,7 @@ import {
 } from "../src/index.js";
 import { Bucket, Entry, ProllyTree } from "../src/interface.js";
 import { toKey } from "../src/utils.js";
-import { testHashers } from "./helpers/hashers.js";
+import { testHasherList, testHashers } from "./helpers/hashers.js";
 
 /**
  * !!!
@@ -57,7 +57,7 @@ describe("usage", () => {
      * prollipop reads and writes buckets through a bucket store. The default
      * one wraps a blockstore; wrap it in turn to add a cache of decoded buckets.
      */
-    const store = createBucketStore(blockstore);
+    const store = createBucketStore(blockstore, { hashers: testHasherList });
 
     /**
      * Keys are bytes.
@@ -203,7 +203,7 @@ describe("usage", () => {
       /**
        * The last bucket of local and remote will be the root of the tree, respectively.
        */
-      clone2 = cloneTree({ root: lastRemote!, hashers: testHashers });
+      clone2 = cloneTree({ root: lastRemote! });
     }
 
     expect(tree).to.deep.equal(clone2!);

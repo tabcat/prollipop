@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DefaultEntry } from "../src/impls.js";
 import {
+  createBucketStore,
   createEmptyTree,
   diff,
   loadTree,
@@ -32,6 +33,8 @@ import { numberToBytes, valueOf } from "./helpers/utils.js";
 
 const sha512: Hasher = { code: 0x13, encode: nobleSha512 };
 const sha512Bucket = { bucket: sha512, boundary: sha256 };
+/** Every hasher the trees here use; stores decode with these. */
+const all: Hasher[] = [sha256, sha512];
 
 const ids = Array.from({ length: 2_000 }, (_, i) => i);
 const entryOf = (k: number): Entry =>
@@ -40,9 +43,10 @@ const entryOf = (k: number): Entry =>
 const build = async (
   blockstore: MemoryBlockstore,
   tree: ProllyTree,
+  hashers: Hasher[] = all,
 ): Promise<number[]> => {
   const codes: number[] = [];
-  for await (const { buckets } of mutate(storeOf(blockstore), tree, [
+  for await (const { buckets } of mutate(storeOf(blockstore, hashers), tree, [
     ids.map(entryOf),
   ])) {
     for (const [, added] of buckets) {
@@ -72,14 +76,12 @@ describe("per-tree hashers", () => {
 
     const b = new MemoryBlockstore();
     const target = createEmptyTree({ hashers: sha512Bucket, average: 8 });
-    await drain(sync(storeOf(b), target, tree, storeOf(a)));
+    await drain(sync(storeOf(b, all), target, tree, storeOf(a, all)));
 
     const root = tree.root.getAddressed().cid;
-    const reloaded = await loadTree(storeOf(b), root, {
-      hashers: [sha512, sha256],
-    });
+    const reloaded = await loadTree(storeOf(b, [sha512, sha256]), root);
     const keys: Uint8Array[] = [];
-    for await (const batch of range(storeOf(b), reloaded, [
+    for await (const batch of range(storeOf(b, all), reloaded, [
       "MIN_KEY",
       "MAX_KEY",
     ])) {
@@ -93,8 +95,31 @@ describe("per-tree hashers", () => {
     const tree = createEmptyTree({ hashers: sha512Bucket, average: 8 });
     await build(a, tree);
     await expect(
-      loadTree(storeOf(a), tree.root.getAddressed().cid, { hashers: [sha256] }),
+      loadTree(storeOf(a, [sha256]), tree.root.getAddressed().cid),
     ).rejects.toThrow("no hasher for multihash code 0x13");
+  });
+
+  it("checks the store has the tree's hashers before reading", async () => {
+    const a = new MemoryBlockstore();
+    const tree = createEmptyTree({ hashers: sha512Bucket, average: 8 });
+    await build(a, tree);
+    let gets = 0;
+    const counted = storeOf(
+      { get: (cid, options) => (gets++, a.get(cid, options)) },
+      [sha256],
+    );
+    const missing = "no hasher for multihash code 0x13";
+    await expect(drain(mutate(counted, tree, [[entryOf(-1)]]))).rejects.toThrow(
+      missing,
+    );
+    await expect(
+      drain(range(counted, tree, ["MIN_KEY", "MAX_KEY"])),
+    ).rejects.toThrow(missing);
+    // the right tree's store is checked too
+    await expect(
+      drain(diff(storeOf(a, all), tree, tree, counted)),
+    ).rejects.toThrow(missing);
+    expect(gets).toBe(0);
   });
 
   it("rejects diffing trees with different bucket hashers", async () => {
@@ -122,15 +147,13 @@ describe("per-tree hashers", () => {
       hashers: { bucket: sha256, boundary: full },
       average: 8,
     });
-    await build(a, tree);
+    await build(a, tree, [sha256, full]);
     const short: Hasher = {
       code: 0x99,
       encode: (b) => nobleSha512(b).subarray(0, 2),
     };
     await expect(
-      loadTree(storeOf(a), tree.root.getAddressed().cid, {
-        hashers: [sha256, short],
-      }),
+      loadTree(storeOf(a, [sha256, short]), tree.root.getAddressed().cid),
     ).rejects.toThrow(RangeError);
   });
 
@@ -162,7 +185,7 @@ describe("per-tree hashers", () => {
 
   it("the boundary hasher defaults to the bucket hasher", () => {
     const tree = createEmptyTree({ hashers: { bucket: sha256 } });
-    expect(tree.hashers).toEqual({ bucket: sha256, boundary: sha256 });
+    expect(tree.root.mh).toBe(sha256.code);
     expect(tree).toEqual(createEmptyTree({ hashers: testHashers }));
   });
 
@@ -190,9 +213,10 @@ describe("per-tree hashers", () => {
     expect(
       tree.root.getAddressed().cid.equals(reference.root.getAddressed().cid),
     ).toBe(true);
-    const reloaded = await loadTree(storeOf(a), tree.root.getAddressed().cid, {
-      hashers: [hasher],
-    });
+    const reloaded = await loadTree(
+      storeOf(a, [hasher]),
+      tree.root.getAddressed().cid,
+    );
     expect(
       reloaded.root.getAddressed().cid.equals(tree.root.getAddressed().cid),
     ).toBe(true);
@@ -214,9 +238,9 @@ describe("per-tree hashers", () => {
     const tree = createEmptyTree({ hashers: testHashers });
     const { cid, bytes } = tree.root.getAddressed();
     await a.put(cid, bytes);
-    await expect(
-      loadTree(storeOf(a), cid, { hashers: [async] }),
-    ).rejects.toThrow("encode must return a Uint8Array");
+    expect(() => storeOf(a, [async])).toThrow(
+      "encode must return a Uint8Array",
+    );
   });
 
   it("reads trust the blockstore: bucket bytes are not hashed, keys are", async () => {
@@ -236,14 +260,13 @@ describe("per-tree hashers", () => {
         return h.encode(b);
       },
     });
-    const loaded = await loadTree(storeOf(a), tree.root.getAddressed().cid, {
-      hashers: [counting(sha256, "bucket"), counting(sha512, "boundary")],
-    });
+    const store = storeOf(a, [
+      counting(sha256, "bucket"),
+      counting(sha512, "boundary"),
+    ]);
+    const loaded = await loadTree(store, tree.root.getAddressed().cid);
     let n = 0;
-    for await (const batch of range(storeOf(a), loaded, [
-      "MIN_KEY",
-      "MAX_KEY",
-    ])) {
+    for await (const batch of range(store, loaded, ["MIN_KEY", "MAX_KEY"])) {
       n += batch.length;
     }
     expect(n).toBe(ids.length);
@@ -251,17 +274,15 @@ describe("per-tree hashers", () => {
     expect(calls.boundary).toBeGreaterThanOrEqual(ids.length);
   });
 
-  it("loadTree has no built-in hasher", async () => {
+  it("a bucket store has no built-in hasher", async () => {
     const a = new MemoryBlockstore();
     const tree = createEmptyTree({ hashers: testHashers });
     const { cid, bytes } = tree.root.getAddressed();
     await a.put(cid, bytes);
-    const load = loadTree as (
-      ...args: unknown[]
-    ) => ReturnType<typeof loadTree>;
-    await expect(load(a, cid)).rejects.toThrow(TypeError);
-    await expect(load(a, cid, {})).rejects.toThrow(TypeError);
-    await expect(loadTree(storeOf(a), cid, { hashers: [] })).rejects.toThrow(
+    const create = createBucketStore as (...args: unknown[]) => unknown;
+    expect(() => create(a)).toThrow(TypeError);
+    expect(() => create(a, {})).toThrow(TypeError);
+    await expect(loadTree(storeOf(a, []), cid)).rejects.toThrow(
       "no hasher for multihash code 0x12",
     );
   });

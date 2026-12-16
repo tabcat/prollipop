@@ -6,7 +6,6 @@ import { create as createMultihashDigest } from "multiformats/hashes/digest";
 import * as sha2 from "multiformats/hashes/sha2";
 import { EncodedEntry } from "../../src/codec.js";
 import { DefaultBucket, DefaultProllyTree } from "../../src/impls.js";
-import { sha256 as sha256Hasher } from "./hashers.js";
 import { createEncodedEntry, createEntry, createKey } from "./utils.js";
 
 export const blockstore = new MemoryBlockstore();
@@ -83,11 +82,5 @@ export const emptyBucket = new DefaultBucket(
 );
 export const emptyContext = context;
 
-export const emptyTree = new DefaultProllyTree(emptyBucket, {
-  bucket: sha256Hasher,
-  boundary: sha256Hasher,
-});
-export const tree = new DefaultProllyTree(bucket, {
-  bucket: sha256Hasher,
-  boundary: sha256Hasher,
-});
+export const emptyTree = new DefaultProllyTree(emptyBucket);
+export const tree = new DefaultProllyTree(bucket);

@@ -12,11 +12,7 @@ import { DefaultEntry } from "../src/impls.js";
 import { cloneTree, createEmptyTree, loadTree, mutate } from "../src/index.js";
 import type { ProllyTree } from "../src/interface.js";
 import { Update } from "../src/mutate.js";
-import {
-  sha256 as sha256Hasher,
-  testHasherList,
-  testHashers,
-} from "./helpers/hashers.js";
+import { sha256 as sha256Hasher, testHashers } from "./helpers/hashers.js";
 import { storeOf } from "./helpers/store.js";
 import { numberToBytes, sha256Cid, valueOf } from "./helpers/utils.js";
 
@@ -132,9 +128,7 @@ describe("diff rejects a child below its lower range bound", () => {
       ],
     });
     await store(rootBytes);
-    const bad = await loadTree(storeOf(bs), sha256Cid(sha256(rootBytes)), {
-      hashers: testHasherList,
-    });
+    const bad = await loadTree(storeOf(bs), sha256Cid(sha256(rootBytes)));
     const drain = async () => {
       for await (const _ of diff(
         storeOf(bs),

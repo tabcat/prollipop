@@ -1,7 +1,12 @@
 import { code as cborCode } from "@ipld/dag-cbor";
 import { CID } from "multiformats/cid";
 import { create as createMultihashDigest } from "multiformats/hashes/digest";
-import type { Hasher, HasherResolver, TreeHashers } from "./interface.js";
+import type { Bucket, Hasher, TreeHashers } from "./interface.js";
+
+/**
+ * Finds the hasher for a multihash code, or throws.
+ */
+export type HasherResolver = (code: number) => Hasher;
 
 const noHasher = (code: number): Error =>
   new Error(`no hasher for multihash code 0x${code.toString(16)}`);
@@ -10,7 +15,10 @@ const noHasher = (code: number): Error =>
  * The hasher in `hashers` for a multihash code, checked with
  * {@link validateHasher}.
  */
-export const resolveHasher = (code: number, hashers: Hasher[]): Hasher => {
+export const resolveHasher = (
+  code: number,
+  hashers: readonly Hasher[],
+): Hasher => {
   const hasher = hashers.find((h) => h.code === code);
   if (hasher == null) {
     throw noHasher(code);
@@ -83,4 +91,42 @@ export const checkBoundaryHasher = (hasher: Hasher): void => {
   if (checkedBoundaryHashers.has(hasher)) return;
   validateBoundaryHasher(hasher);
   checkedBoundaryHashers.add(hasher);
+};
+
+/**
+ * A resolver over a list of hashers, each checked once with
+ * {@link validateHasher}. A code the list lacks throws "no hasher".
+ */
+export const listResolver = (hashers: readonly Hasher[]): HasherResolver => {
+  if (!Array.isArray(hashers)) {
+    throw new TypeError("hashers must be an array of hashers.");
+  }
+  const byCode = new Map<number, Hasher>();
+  for (const hasher of hashers) {
+    validateHasher(hasher);
+    if (!byCode.has(hasher.code)) byCode.set(hasher.code, hasher);
+  }
+  return (code: number): Hasher => {
+    const hasher = byCode.get(code);
+    if (hasher == null) throw noHasher(code);
+    return hasher;
+  };
+};
+
+/**
+ * The hashers of the tree `root` belongs to, taken from a store's hashers by
+ * the root CID's multihash code and the root's `mh`. Throws when the store
+ * lacks either.
+ */
+export const treeHashersOf = (
+  store: { readonly hashers: readonly Hasher[] },
+  root: Bucket,
+): TreeHashers => {
+  const bucket = resolveHasher(
+    root.getAddressed().cid.multihash.code,
+    store.hashers,
+  );
+  const boundary = resolveHasher(root.mh, store.hashers);
+  checkBoundaryHasher(boundary);
+  return { bucket, boundary };
 };

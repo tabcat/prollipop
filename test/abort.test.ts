@@ -18,7 +18,7 @@ import {
   sync,
 } from "../src/index.js";
 import type { ProllyTree } from "../src/interface.js";
-import { testHasherList, testHashers } from "./helpers/hashers.js";
+import { testHashers } from "./helpers/hashers.js";
 import { storeOf } from "./helpers/store.js";
 import { numberToBytes, valueOf } from "./helpers/utils.js";
 
@@ -96,7 +96,7 @@ describe("abort signals", () => {
       drain(range(storeOf(blockstore), tree, ["MIN_KEY", "MAX_KEY"], opts)),
     ).rejects.toThrow();
     await expect(
-      loadTree(storeOf(blockstore), root, { ...opts, hashers: testHasherList }),
+      loadTree(storeOf(blockstore), root, { ...opts }),
     ).rejects.toThrow();
     await expect(
       drain(
@@ -205,7 +205,6 @@ describe("abort signals", () => {
     checkAll("sync");
     await loadTree(storeOf(blockstore), other.root.getAddressed().cid, {
       signal,
-      hashers: testHasherList,
     });
     checkAll("loadTree");
   });

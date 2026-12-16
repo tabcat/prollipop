@@ -2,7 +2,7 @@ import { CID } from "multiformats/cid";
 import { concat } from "uint8arrays";
 import { encodeBucket, Expected, placeBucket } from "./codec.js";
 import { compareKeys } from "./compare.js";
-import { treeResolver } from "./hashers.js";
+import { resolveHasher } from "./hashers.js";
 import { DefaultBucket, DefaultEntry } from "./impls.js";
 import {
   AbortOptions,
@@ -12,8 +12,6 @@ import {
   ComparableKey,
   Context,
   Entry,
-  Hasher,
-  HasherResolver,
   KeyLike,
   KeyRange,
   Prefix,
@@ -133,7 +131,7 @@ async function readBlock(
  * @param options - an abort signal, passed to the fetcher
  */
 export async function loadBucket(
-  fetcher: Pick<BucketStore, "get">,
+  fetcher: Pick<BucketStore, "get" | "hashers">,
   cid: CID,
   context: Context,
   hashers: TreeHashers,
@@ -141,36 +139,30 @@ export async function loadBucket(
   options?: AbortOptions,
 ): Promise<Bucket> {
   options?.signal?.throwIfAborted();
-  const decoded = await fetcher.get(cid, treeResolver(hashers), options);
+  const decoded = await fetcher.get(cid, options);
   return placeBucket(decoded, context, hashers, expected);
 }
 
 /**
- * Fetches and checks a tree's root bucket, taking the boundary hasher from
- * the bucket's `mh` field (resolved with `resolve`).
+ * Fetches and checks a tree's root bucket. The tree's hashers are the
+ * store's hashers for the CID's multihash code and the bucket's `mh`.
  *
- * @param fetcher
+ * @param store
  * @param cid - the root bucket's CID
- * @param bucketHasher - the hasher of the CID's multihash
- * @param resolve - the hasher for a multihash code
- * @param options - an abort signal, passed to the fetcher
+ * @param options - an abort signal, passed to the store
  */
 export async function loadRootBucket(
-  fetcher: Pick<BucketStore, "get">,
+  store: Pick<BucketStore, "get" | "hashers">,
   cid: CID,
-  bucketHasher: Hasher,
-  resolve: HasherResolver,
   options?: AbortOptions,
-): Promise<[Bucket, TreeHashers]> {
+): Promise<Bucket> {
   options?.signal?.throwIfAborted();
-  const decoded = await fetcher.get(cid, resolve, options);
-  // the fetcher resolved and checked the boundary hasher already
+  const decoded = await store.get(cid, options);
   const hashers: TreeHashers = {
-    bucket: bucketHasher,
-    boundary: resolve(decoded.mh),
+    bucket: resolveHasher(cid.multihash.code, store.hashers),
+    boundary: resolveHasher(decoded.mh, store.hashers),
   };
-  const bucket = placeBucket(decoded, { isTail: true, isHead: true }, hashers);
-  return [bucket, hashers];
+  return placeBucket(decoded, { isTail: true, isHead: true }, hashers);
 }
 
 /**
@@ -222,7 +214,7 @@ export interface PlacedBucket {
  * @returns
  */
 export async function loadChildren(
-  fetcher: Pick<BucketStore, "get">,
+  fetcher: Pick<BucketStore, "get" | "hashers">,
   { bucket, rangeMin }: PlacedBucket,
   hashers: TreeHashers,
   options?: AbortOptions,

@@ -20,7 +20,7 @@ import {
 } from "../src/index.js";
 import { Entry, ProllyTree } from "../src/interface.js";
 import { Update } from "../src/mutate.js";
-import { testHasherList, testHashers } from "./helpers/hashers.js";
+import { testHashers } from "./helpers/hashers.js";
 import { storeOf } from "./helpers/store.js";
 import { numberToBytes, valueOf } from "./helpers/utils.js";
 
@@ -88,9 +88,7 @@ describe("LevelDB blockstores", () => {
     for await (const _ of sync(storeOf(b), target, source, storeOf(a))) {
       // drain
     }
-    const reloaded = await loadTree(storeOf(b), rootCid(source), {
-      hashers: testHasherList,
-    });
+    const reloaded = await loadTree(storeOf(b), rootCid(source));
     expect((await readAll(b, reloaded)).map((e) => e.key)).toEqual(
       ids.map(numberToBytes),
     );
@@ -106,9 +104,7 @@ describe("LevelDB blockstores", () => {
       // drain
     }
     expect(rootCid(synced)).toEqual(rootCid(source));
-    const again = await loadTree(storeOf(b), rootCid(synced), {
-      hashers: testHasherList,
-    });
+    const again = await loadTree(storeOf(b), rootCid(synced));
     expect((await readAll(b, again)).length).toBe(ids.length - removed.length);
   });
 });

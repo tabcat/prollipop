@@ -8,7 +8,7 @@ import { bench, describe } from "vitest";
 import { cloneTree, createBucketStore, diff, sync } from "../src/index.js";
 import { MeteredBlockstore } from "./helpers/metered-blockstore.js";
 import { OverlayBlockstore, pooled } from "./helpers/overlay.js";
-import { applyAll, buildTree, edits } from "./helpers/workload.js";
+import { applyAll, buildTree, edits, hasherList } from "./helpers/workload.js";
 
 const N = 100_000;
 const EDITS = [1, 100];
@@ -46,10 +46,10 @@ for (const delay of LATENCIES) {
         async () => {
           await drain(
             diff(
-              createBucketStore(targetStore),
+              createBucketStore(targetStore, { hashers: hasherList }),
               targetTree,
               source,
-              createBucketStore(peer),
+              createBucketStore(peer, { hashers: hasherList }),
             ),
           );
         },
@@ -65,10 +65,10 @@ for (const delay of LATENCIES) {
         async () => {
           await drain(
             sync(
-              createBucketStore(fresh.take()),
+              createBucketStore(fresh.take(), { hashers: hasherList }),
               cloneTree(targetTree),
               source,
-              createBucketStore(peer),
+              createBucketStore(peer, { hashers: hasherList }),
             ),
           );
         },

@@ -37,22 +37,24 @@ bucket bytes are canonical, and diffs are exact.
 
 Requires blockstores implementing interface-blockstore v7 (Helia 7+, blockstore-level 4+, blockstore-core 7+). Trees written by 4.0.0 do not load; rebuild them from their entries. Values are CIDs (use identity CIDs for small inline values), and every link in a bucket is a dag-cbor CID link, so IPLD tools see the whole tree.
 
-prollipop ships no hash implementation. Trees take their hashers as parameters: a `Hasher` is a multihash `code` and a synchronous `encode` that returns the raw digest, the same fields as multiformats' `SyncMultihashHasher`. `bucket` hashes bucket bytes into their CIDs; `boundary` hashes keys for the closing rule and defaults to `bucket`. For example sha2-256 from `@noble/hashes`:
+prollipop ships no hash implementation. A `Hasher` is a multihash `code` and a synchronous `encode` that returns the raw digest, the same fields as multiformats' `SyncMultihashHasher`. A tree has two: `bucket` hashes bucket bytes into their CIDs, and `boundary` hashes keys for the closing rule and defaults to `bucket`. A new tree is given them; a bucket store is given every hasher it should decode with, and a loaded tree takes its hashers from the store. For example sha2-256 from `@noble/hashes`:
 
 ```ts
 import { sha256 } from "@noble/hashes/sha2.js";
 import { createBucketStore, createEmptyTree, loadTree } from "prollipop";
 
 const hasher = { code: 0x12, encode: sha256 };
+const store = createBucketStore(blockstore, { hashers: [hasher] });
 const tree = createEmptyTree({ hashers: { bucket: hasher } });
 // later
-const store = createBucketStore(blockstore);
-const loaded = await loadTree(store, root, { hashers: [hasher] });
+const loaded = await loadTree(store, root);
 ```
+
+Every function that reads a tree first checks that the store has both of the tree's hashers, matched by multihash code.
 
 multiformats' own `sha256` does not fit: in browsers it hashes asynchronously.
 
-prollipop reads and writes buckets through a bucket store. `createBucketStore(blockstore)` makes one over a blockstore. Functions that only read take `Pick<BucketStore, "get">`, so a read-only store needs only `get`. A store's `get` decodes a bucket and checks everything its bytes alone decide (canonical DAG-CBOR, bucket shape, sorted keys, child links, and the closing rule within the bucket), so a wrapper around it can cache decoded buckets by CID and skip that work on repeat reads. Buckets passed to `put` were built by prollipop, so a cache can keep them as they are. Wherever a bucket is loaded, prollipop checks it against its place in the tree (hashers, level, key range, and whether its last key must close it), cached or not.
+prollipop reads and writes buckets through a bucket store. `createBucketStore(blockstore, { hashers })` makes one over a blockstore. Functions that only read take `Pick<BucketStore, "get" | "hashers">`, so a read-only store needs no `has` or `put`. A store's `get` decodes a bucket and checks everything its bytes alone decide (canonical DAG-CBOR, bucket shape, sorted keys, child links, and the closing rule within the bucket), so a wrapper around it can cache decoded buckets by CID and skip that work on repeat reads. Buckets passed to `put` were built by prollipop, so a cache can keep them as they are. Wherever a bucket is loaded, prollipop checks it against its place in the tree (hashers, level, key range, and whether its last key must close it), cached or not.
 
 Stores are trusted: a store must return the bucket a CID addresses, checked as the default store checks it. The default store trusts its blockstore: every block in a blockstore is expected to have been verified against its CID before it was written, so bucket bytes are not hashed again when they are read. Helia's blockstore verifies blocks fetched from the network, and prollipop hashes every bucket it builds. If you write blocks to a blockstore yourself, verify them first.
 

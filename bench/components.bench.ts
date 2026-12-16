@@ -20,6 +20,7 @@ import {
   applyAll,
   buildTree,
   edits,
+  hasherList,
   hashers,
   keyOf,
   rng,
@@ -61,7 +62,10 @@ describe("bucket codec", async () => {
   for (const average of [4, 32, 256]) {
     const s = new MemoryBlockstore();
     const tree = await buildTree(s, average * 64, { average });
-    const cursor = createCursor(createBucketStore(s), tree);
+    const cursor = createCursor(
+      createBucketStore(s, { hashers: hasherList }),
+      tree,
+    );
     await skipToKey(cursor, keyOf(average * 64), 0);
     const bucket = getCurrentBucket(cursor);
     const n = bucket.entries.length;
@@ -86,11 +90,17 @@ for (const n of SIZES) {
   describe(`cursor (${n} entries)`, () => {
     const random = rng(7);
     bench("skipToKey a random key", async () => {
-      const cursor = createCursor(createBucketStore(store), tree);
+      const cursor = createCursor(
+        createBucketStore(store, { hashers: hasherList }),
+        tree,
+      );
       await skipToKey(cursor, keyOf(2 * Math.floor(random() * n)), 0);
     });
     bench("nextBucket across 100 leaves", async () => {
-      const cursor = createCursor(createBucketStore(store), tree);
+      const cursor = createCursor(
+        createBucketStore(store, { hashers: hasherList }),
+        tree,
+      );
       await skipToKey(cursor, keyOf(0), 0);
       for (let i = 0; i < 100; i++) await nextBucket(cursor, 0);
     });
@@ -109,7 +119,9 @@ for (const n of SIZES) {
     for (const k of EDITS) {
       const other = edited.get(`${n}/${k}`)!;
       bench(`${k} edits apart`, async () => {
-        await drain(diff(createBucketStore(store), tree, other));
+        await drain(
+          diff(createBucketStore(store, { hashers: hasherList }), tree, other),
+        );
       });
     }
   });

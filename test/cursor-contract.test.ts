@@ -19,7 +19,6 @@ import {
 } from "../src/cursor/index.js";
 import { DefaultEntry, DefaultProllyTree } from "../src/impls.js";
 import type { Bucket } from "../src/interface.js";
-import { sha256 as sha256Hasher } from "./helpers/hashers.js";
 import { referenceBuild } from "./helpers/reference.js";
 import { storeOf } from "./helpers/store.js";
 import { numberToBytes, valueOf } from "./helpers/utils.js";
@@ -61,10 +60,7 @@ describe("cursor contract", () => {
         for (const b of levels.flat()) {
           await blockstore.put(b.getAddressed().cid, b.getAddressed().bytes);
         }
-        const tree = new DefaultProllyTree(levels[levels.length - 1]![0]!, {
-          bucket: sha256Hasher,
-          boundary: sha256Hasher,
-        });
+        const tree = new DefaultProllyTree(levels[levels.length - 1]![0]!);
 
         for (let L = 0; L < levels.length; L++) {
           const level = levels[L]!;

@@ -14,7 +14,14 @@ import {
 import type { ProllyTree } from "../src/interface.js";
 import { tempLevel, type TempLevel } from "./helpers/level.js";
 import { OverlayBlockstore, pooled } from "./helpers/overlay.js";
-import { applyAll, buildTree, edits, keyOf, rng } from "./helpers/workload.js";
+import {
+  applyAll,
+  buildTree,
+  edits,
+  hasherList,
+  keyOf,
+  rng,
+} from "./helpers/workload.js";
 
 const SIZES = [10_000, 100_000];
 const EDITS = [1, 100, 10_000];
@@ -57,18 +64,22 @@ for (const n of SIZES) {
     };
     bench("search 1 key", async () => {
       await drain(
-        search(createBucketStore(source.store), tree, [randomKeys(1)]),
+        search(createBucketStore(source.store, { hashers: hasherList }), tree, [
+          randomKeys(1),
+        ]),
       );
     });
     bench("search 100 keys", async () => {
       await drain(
-        search(createBucketStore(source.store), tree, [randomKeys(100)]),
+        search(createBucketStore(source.store, { hashers: hasherList }), tree, [
+          randomKeys(100),
+        ]),
       );
     });
     bench("range of 1000 entries", async () => {
       const start = 2 * Math.floor(random() * (n - 1000));
       await drain(
-        range(createBucketStore(source.store), tree, [
+        range(createBucketStore(source.store, { hashers: hasherList }), tree, [
           keyOf(start),
           keyOf(start + 2000),
         ]),
@@ -100,10 +111,10 @@ for (const n of SIZES) {
           const { store } = fresh.take();
           await drain(
             sync(
-              createBucketStore(store),
+              createBucketStore(store, { hashers: hasherList }),
               cloneTree(targetTree),
               ahead.get(k)!,
-              createBucketStore(source.store),
+              createBucketStore(source.store, { hashers: hasherList }),
             ),
           );
         },

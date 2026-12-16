@@ -1,4 +1,5 @@
 import { compareKeys } from "../compare.js";
+import { treeHashersOf } from "../hashers.js";
 import {
   AbortOptions,
   Await,
@@ -61,7 +62,7 @@ export const preMove = (
 };
 
 export interface CursorState {
-  store: Pick<BucketStore, "get">;
+  store: Pick<BucketStore, "get" | "hashers">;
   hashers: TreeHashers;
   currentBuckets: Bucket[];
   currentIndex: number;
@@ -71,7 +72,7 @@ export interface CursorState {
 }
 
 export const createCursorState = (
-  store: Pick<BucketStore, "get">,
+  store: Pick<BucketStore, "get" | "hashers">,
   tree: ProllyTree,
   options?: AbortOptions,
 ): CursorState => {
@@ -83,7 +84,7 @@ export const createCursorState = (
 
   return {
     store,
-    hashers: tree.hashers,
+    hashers: treeHashersOf(store, tree.root),
     currentBuckets,
     currentIndex,
     isDone: currentIndex === -1,

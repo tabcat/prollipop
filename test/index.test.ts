@@ -20,11 +20,7 @@ import {
   level,
   tree,
 } from "./helpers/constants.js";
-import {
-  sha256 as sha256Hasher,
-  testHasherList,
-  testHashers,
-} from "./helpers/hashers.js";
+import { testHashers } from "./helpers/hashers.js";
 import { oddTree, oddTreeEntries, oddTreeState } from "./helpers/odd-tree.js";
 import { storeOf } from "./helpers/store.js";
 import { createKey, getBytes, valueOf } from "./helpers/utils.js";
@@ -43,7 +39,6 @@ describe("index", () => {
             { isTail: true, isHead: true },
             testHashers,
           ),
-          { bucket: sha256Hasher, boundary: sha256Hasher },
         ),
       );
     });
@@ -54,9 +49,7 @@ describe("index", () => {
       const blockstore = new MemoryBlockstore();
       const { cid, bytes } = tree.root.getAddressed();
       blockstore.put(cid, bytes);
-      const loadedTree = await loadTree(storeOf(blockstore), cid, {
-        hashers: testHasherList,
-      });
+      const loadedTree = await loadTree(storeOf(blockstore), cid);
       expect(loadedTree).to.deep.equal(tree);
     });
   });
@@ -179,7 +172,6 @@ describe("index", () => {
           { isTail: true, isHead: true },
           testHashers,
         ),
-        { bucket: sha256Hasher, boundary: sha256Hasher },
       );
 
       expect(tree).to.not.deep.equal(tree2);

@@ -111,7 +111,7 @@ export const applyAll = async (
   ) as Update[][];
   let stored = 0;
   for await (const { buckets } of mutate(
-    createBucketStore(blockstore),
+    createBucketStore(blockstore, { hashers: hasherList }),
     tree,
     batches,
   )) {

@@ -6,7 +6,6 @@ import {
   createProllyTreeEntries,
 } from "../helpers/build-tree.js";
 import { blockstore } from "../helpers/constants.js";
-import { sha256 as sha256Hasher } from "../helpers/hashers.js";
 
 // average is low so that there are more unique tree shapes with fewer entries
 const average = 3;
@@ -67,10 +66,7 @@ for (const [name, ids] of Array.from(Object.entries(namedTreeIds))) {
   const entries = createProllyTreeEntries(ids);
   const state = buildProllyTree(blockstore, average, entries);
   const buckets = state.flat().sort(compareBuckets);
-  const tree = new DefaultProllyTree(state[0]![0]!, {
-    bucket: sha256Hasher,
-    boundary: sha256Hasher,
-  });
+  const tree = new DefaultProllyTree(state[0]![0]!);
 
   trees.set(name, { tree, state, buckets, entries, ids });
 }

@@ -25,7 +25,7 @@ import {
 } from "../src/index.js";
 import type { Entry, KeyLike, ProllyTree } from "../src/interface.js";
 import { Update } from "../src/mutate.js";
-import { testHasherList, testHashers } from "./helpers/hashers.js";
+import { testHashers } from "./helpers/hashers.js";
 import { referenceBuild, referenceEntryDiff } from "./helpers/reference.js";
 import { storeOf } from "./helpers/store.js";
 import {
@@ -361,9 +361,6 @@ async function oneRun(seed: number) {
     const reloaded = await loadTree(
       storeOf(local),
       target.root.getAddressed().cid,
-      {
-        hashers: testHasherList,
-      },
     );
     for await (const d of diff(storeOf(local), reloaded, other, storeOf(bs))) {
       expect(d.entries.length + d.buckets.length, label("sync")).toBe(0);

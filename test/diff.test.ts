@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { diff } from "../src/diff.js";
 import { blockstore, emptyBucket } from "./helpers/constants.js";
-import { testHashers } from "./helpers/hashers.js";
 import { oddTree, oddTreeEntries, oddTreeState } from "./helpers/odd-tree.js";
 import { storeOf } from "./helpers/store.js";
 
@@ -22,7 +21,6 @@ describe("diff", () => {
 
     for await (const d of diff(storeOf(blockstore), oddTree, {
       root: emptyBucket,
-      hashers: testHashers,
     })) {
       entries.push(...d.entries);
       for (const [r, a] of d.buckets) {

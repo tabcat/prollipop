@@ -42,7 +42,7 @@ import {
   skipToKey,
 } from "./cursor/index.js";
 import { BucketDiff, EntryDiff, ProllyTreeDiff } from "./diff.js";
-import { bucketCid } from "./hashers.js";
+import { bucketCid, treeHashersOf } from "./hashers.js";
 import { DefaultBucket, DefaultEntry } from "./impls.js";
 import {
   AbortOptions,
@@ -461,7 +461,7 @@ interface LevelSource {
 }
 
 const cursorSource = (
-  store: Pick<BucketStore, "get">,
+  store: Pick<BucketStore, "get" | "hashers">,
   tree: ProllyTree,
   level: number,
   options?: AbortOptions,
@@ -773,7 +773,7 @@ async function countUntouched(
  * reads; an abort rejects and leaves the tree unchanged.
  */
 export async function* mutate(
-  store: Pick<BucketStore, "get">,
+  store: Pick<BucketStore, "get" | "hashers">,
   tree: ProllyTree,
   updates: AwaitIterable<Update[]>,
   options?: AbortOptions,
@@ -782,7 +782,7 @@ export async function* mutate(
 
   const steps = mutateSteps(
     store,
-    { root: tree.root, hashers: tree.hashers },
+    { root: tree.root, hashers: treeHashersOf(store, tree.root) },
     updates,
     options,
   );
@@ -802,9 +802,16 @@ export async function* mutate(
   tree.root = step.value;
 }
 
+/**
+ * A tree with its hashers resolved from the store.
+ */
+interface HashedTree extends ProllyTree {
+  readonly hashers: TreeHashers;
+}
+
 async function* mutateSteps(
-  store: Pick<BucketStore, "get">,
-  tree: ProllyTree,
+  store: Pick<BucketStore, "get" | "hashers">,
+  tree: HashedTree,
   updates: AwaitIterable<Update[]>,
   options?: AbortOptions,
 ): AsyncGenerator<ProllyTreeDiff, Bucket> {
@@ -817,8 +824,8 @@ async function* mutateSteps(
 }
 
 async function* mutateLevels(
-  store: Pick<BucketStore, "get">,
-  tree: ProllyTree,
+  store: Pick<BucketStore, "get" | "hashers">,
+  tree: HashedTree,
   input: UpdateReader,
   options?: AbortOptions,
 ): AsyncGenerator<ProllyTreeDiff, Bucket> {

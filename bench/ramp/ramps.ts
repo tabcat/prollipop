@@ -25,6 +25,7 @@ import {
   applyAll,
   buildTree,
   edits,
+  hasherList,
   hashers,
   keyOf,
   rng,
@@ -81,13 +82,15 @@ const probe = async (
   store.reset();
   const keys = randomKeys(n, searchKeys, 11, options.keySize);
   const [searchMs] = await timed(() =>
-    drain(search(createBucketStore(store), tree, [keys])),
+    drain(
+      search(createBucketStore(store, { hashers: hasherList }), tree, [keys]),
+    ),
   );
   const searchGets = store.gets;
   const start = Math.floor(rng(12)() * Math.max(1, n - 1000));
   const [rangeMs] = await timed(() =>
     drain(
-      range(createBucketStore(store), tree, [
+      range(createBucketStore(store, { hashers: hasherList }), tree, [
         keyOf(2 * start, options.keySize),
         keyOf(2 * (start + 1000), options.keySize),
       ]),
@@ -187,10 +190,11 @@ const values: Ramp = {
       const before = heapNow();
       const entries: unknown[] = [];
       const [rangeAllMs] = await timed(async () => {
-        for await (const batch of range(createBucketStore(store), tree, [
-          "MIN_KEY",
-          "MAX_KEY",
-        ])) {
+        for await (const batch of range(
+          createBucketStore(store, { hashers: hasherList }),
+          tree,
+          ["MIN_KEY", "MAX_KEY"],
+        )) {
           entries.push(...batch);
         }
       });
@@ -263,7 +267,7 @@ const diffDistance: Ramp = {
     const { value: diffs, ...op } = await operation(async () => {
       let diffs = 0;
       for await (const d of diff(
-        createBucketStore(store),
+        createBucketStore(store, { hashers: hasherList }),
         fixture.tree,
         other,
       )) {
@@ -339,10 +343,10 @@ const networkRamp = (from: "scratch" | "behind"): Ramp => ({
     const { value: _, ...op } = await operation(() =>
       drain(
         sync(
-          createBucketStore(target),
+          createBucketStore(target, { hashers: hasherList }),
           prepared.target,
           prepared.source,
-          createBucketStore(peer),
+          createBucketStore(peer, { hashers: hasherList }),
           { concurrency },
         ),
       ),

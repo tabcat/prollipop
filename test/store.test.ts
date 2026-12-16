@@ -40,10 +40,11 @@ const caching = (inner: BucketStore) => {
   const cache = new Map<string, DecodedBucket>();
   const store: BucketStore & { cache: typeof cache } = {
     cache,
-    async get(cid, hashers, options) {
+    hashers: inner.hashers,
+    async get(cid, options) {
       const hit = cache.get(cid.toString());
       if (hit != null) return hit;
-      const bucket = await inner.get(cid, hashers, options);
+      const bucket = await inner.get(cid, options);
       cache.set(cid.toString(), bucket);
       return bucket;
     },
@@ -77,12 +78,15 @@ const build = async (store: BucketStore, n: number) => {
 describe("bucket stores", () => {
   it("a caching wrapper serves repeat reads without the blockstore", async () => {
     const blockstore = new Counting();
-    const tree = await build(createBucketStore(blockstore), 500);
-    const store = caching(createBucketStore(blockstore));
+    const tree = await build(
+      createBucketStore(blockstore, { hashers: testHasherList }),
+      500,
+    );
+    const store = caching(
+      createBucketStore(blockstore, { hashers: testHasherList }),
+    );
 
-    const loaded = await loadTree(store, tree.root.getAddressed().cid, {
-      hashers: testHasherList,
-    });
+    const loaded = await loadTree(store, tree.root.getAddressed().cid);
     const first = await readAll(store, loaded);
     expect(first).toHaveLength(500);
 
@@ -93,7 +97,9 @@ describe("bucket stores", () => {
 
   it("buckets put by mutate's consumer are cached as built", async () => {
     const blockstore = new Counting();
-    const store = caching(createBucketStore(blockstore));
+    const store = caching(
+      createBucketStore(blockstore, { hashers: testHasherList }),
+    );
     const tree = await build(store, 500);
 
     blockstore.gets = 0;
@@ -103,24 +109,30 @@ describe("bucket stores", () => {
 
   it("cached buckets are still checked against their place", async () => {
     const blockstore = new MemoryBlockstore();
-    const tree = await build(createBucketStore(blockstore), 500);
+    const tree = await build(
+      createBucketStore(blockstore, { hashers: testHasherList }),
+      500,
+    );
     expect(tree.root.level).toBeGreaterThan(0);
-    const inner = createBucketStore(blockstore);
+    const inner = createBucketStore(blockstore, { hashers: testHasherList });
 
     // a store that answers for the root's first child with its second
     const [a, b] = tree.root.entries.map((e) => e.val) as [CID, CID];
     const swapped: BucketStore = {
       ...inner,
-      get: (cid, hashers, options) =>
-        inner.get(cid.equals(a) ? b : cid, hashers, options),
+      get: (cid, options) => inner.get(cid.equals(a) ? b : cid, options),
     };
     await expect(readAll(swapped, tree)).rejects.toThrow(`invalid bucket ${b}`);
   });
 
   it("sync writes the source's new buckets through the store", async () => {
-    const remote = createBucketStore(new MemoryBlockstore());
+    const remote = createBucketStore(new MemoryBlockstore(), {
+      hashers: testHasherList,
+    });
     const source = await build(remote, 300);
-    const local = caching(createBucketStore(new MemoryBlockstore()));
+    const local = caching(
+      createBucketStore(new MemoryBlockstore(), { hashers: testHasherList }),
+    );
     const target = createEmptyTree({ hashers: testHashers, average: 4 });
 
     const written: CID[] = [];

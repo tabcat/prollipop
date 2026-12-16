@@ -147,7 +147,6 @@ export interface TreeHashers extends HasherOptions {
 
 export interface ProllyTree {
   root: Bucket;
-  readonly hashers: TreeHashers;
 }
 
 /**
@@ -156,15 +155,10 @@ export interface ProllyTree {
 export type Blockfetcher = Pick<Blockstore, "get">;
 
 /**
- * Finds the hasher for a multihash code, or throws.
- */
-export type HasherResolver = (code: number) => Hasher;
-
-/**
  * Reads and writes buckets. `createBucketStore` makes one from a
  * blockstore; wrap it to add a cache of decoded buckets. Functions that only
- * read take `Pick<BucketStore, "get">`, so a read-only store needs only
- * `get`.
+ * read take `Pick<BucketStore, "get" | "hashers">`, so a read-only store
+ * needs no `has` or `put`.
  *
  * A bucket store is trusted, as blockstores are: `get` must return the
  * bucket `cid` addresses, decoded and checked as the default store does
@@ -175,18 +169,19 @@ export type HasherResolver = (code: number) => Hasher;
  */
 export interface BucketStore {
   /**
+   * The hashers the store decodes with. A tree can be read through the store
+   * only if both of its hashers (its bucket hash and its boundary hash) are
+   * here; hashers match by multihash code.
+   */
+  readonly hashers: readonly Hasher[];
+
+  /**
    * Reads and decodes the bucket `cid` addresses.
    *
    * @param cid
-   * @param hashers - the hashers for the CID's multihash code and the
-   * bucket's `mh`
    * @param options - an abort signal
    */
-  get(
-    cid: CID,
-    hashers: HasherResolver,
-    options?: AbortOptions,
-  ): Promise<DecodedBucket>;
+  get(cid: CID, options?: AbortOptions): Promise<DecodedBucket>;
 
   /**
    * Whether the store holds the bucket `cid` addresses.

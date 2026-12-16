@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { DefaultEntry } from "../src/impls.js";
 import { createEmptyTree, loadTree, mutate, range } from "../src/index.js";
 import { Entry, ProllyTree } from "../src/interface.js";
-import { testHasherList, testHashers } from "./helpers/hashers.js";
+import { testHashers } from "./helpers/hashers.js";
 import { storeOf } from "./helpers/store.js";
 import { getBytes, numberToBytes, valueOf } from "./helpers/utils.js";
 
@@ -66,9 +66,7 @@ describe("interface-blockstore v7", () => {
       },
     };
 
-    const tree = await loadTree(storeOf(chunked), root, {
-      hashers: testHasherList,
-    });
+    const tree = await loadTree(storeOf(chunked), root);
     const entries = await readAll(chunked, tree);
     expect(entries.map((e) => e.key)).toEqual(ids.map(numberToBytes));
   });
@@ -76,9 +74,7 @@ describe("interface-blockstore v7", () => {
   it("names a missing bucket", async () => {
     const { root } = await buildTree(new MemoryBlockstore(), [1, 2, 3]);
     await expect(
-      loadTree(storeOf(new MemoryBlockstore()), root, {
-        hashers: testHasherList,
-      }),
+      loadTree(storeOf(new MemoryBlockstore()), root),
     ).rejects.toThrow(`Bucket not found in blockstore: ${root}.`);
   });
 
@@ -93,9 +89,9 @@ describe("interface-blockstore v7", () => {
         });
       },
     };
-    await expect(
-      loadTree(storeOf(missing), root, { hashers: testHasherList }),
-    ).rejects.toThrow(`Bucket not found in blockstore: ${root}.`);
+    await expect(loadTree(storeOf(missing), root)).rejects.toThrow(
+      `Bucket not found in blockstore: ${root}.`,
+    );
   });
 
   it("rejects a get that yields nothing", async () => {
@@ -103,9 +99,9 @@ describe("interface-blockstore v7", () => {
     const empty: Pick<Blockstore, "get"> = {
       async *get() {},
     };
-    await expect(
-      loadTree(storeOf(empty), root, { hashers: testHasherList }),
-    ).rejects.toThrow(`bucket ${root} is not valid DAG-CBOR.`);
+    await expect(loadTree(storeOf(empty), root)).rejects.toThrow(
+      `bucket ${root} is not valid DAG-CBOR.`,
+    );
   });
 
   it("rejects with the signal's reason when aborted during a pending get", async () => {
@@ -124,7 +120,6 @@ describe("interface-blockstore v7", () => {
     const reason = new Error("stop");
     const loading = loadTree(storeOf(pending), root, {
       signal: controller.signal,
-      hashers: testHasherList,
     });
     controller.abort(reason);
     await expect(loading).rejects.toBe(reason);

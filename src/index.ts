@@ -11,11 +11,7 @@ import {
   skipToKey,
 } from "./cursor/index.js";
 import { DiffOptions, ProllyTreeDiff, diff, sameSettings } from "./diff.js";
-import {
-  resolveHasher,
-  validateBoundaryHasher,
-  validateHasher,
-} from "./hashers.js";
+import { validateBoundaryHasher, validateHasher } from "./hashers.js";
 import { DefaultProllyTree } from "./impls.js";
 import {
   AbortOptions,
@@ -23,7 +19,6 @@ import {
   Bucket,
   BucketStore,
   Entry,
-  Hasher,
   HasherOptions,
   KeyLike,
   KeyRange,
@@ -52,10 +47,9 @@ export type {
   DecodedBucket,
   Hasher,
   HasherOptions,
-  HasherResolver,
-  TreeHashers,
 } from "./interface.js";
 export type { Update } from "./mutate.js";
+export type { BucketStoreOptions } from "./store.js";
 export { createBucketStore, diff, mutate };
 
 /**
@@ -100,19 +94,7 @@ export function createEmptyTree(options: CreateTreeOptions): ProllyTree {
   const hashers: TreeHashers = { bucket, boundary };
   return new DefaultProllyTree(
     createEmptyBucket(options.average ?? DEFAULT_AVERAGE, hashers),
-    hashers,
   );
-}
-
-/**
- * Options for {@link loadTree}.
- */
-export interface LoadTreeOptions extends AbortOptions {
-  /**
-   * Hashers for the multihash codes the tree uses: its bucket hash (the
-   * root CID's) and its boundary hash (the root bucket's `mh`).
-   */
-  hashers: Hasher[];
 }
 
 /**
@@ -123,29 +105,20 @@ export interface LoadTreeOptions extends AbortOptions {
  * trust their blockstore's blocks to have been verified before they were
  * written. Every loaded bucket is checked against its place in the tree.
  *
+ * The tree's hashers come from the store: its bucket hash by the root CID's
+ * multihash code, and its boundary hash by the root bucket's `mh`.
+ *
  * @param store
  * @param root - the cid of the root bucket of the prolly-tree
- * @param options - the hashers the tree needs, and an abort signal
+ * @param options - an abort signal
  * @returns
  */
 export async function loadTree(
-  store: Pick<BucketStore, "get">,
+  store: Pick<BucketStore, "get" | "hashers">,
   root: CID,
-  options: LoadTreeOptions,
+  options?: AbortOptions,
 ): Promise<ProllyTree> {
-  const hashers = options?.hashers;
-  if (!Array.isArray(hashers)) {
-    throw new TypeError("options.hashers is required.");
-  }
-  const resolve = (code: number) => resolveHasher(code, hashers);
-  const [bucket, treeHashers] = await loadRootBucket(
-    store,
-    root,
-    resolve(root.multihash.code),
-    resolve,
-    options,
-  );
-  return new DefaultProllyTree(bucket, treeHashers);
+  return new DefaultProllyTree(await loadRootBucket(store, root, options));
 }
 
 /**
@@ -158,7 +131,7 @@ export async function loadTree(
  */
 export function cloneTree(tree: ProllyTree): ProllyTree {
   // only care about tree.root property mutations, Buckets and Entries of a tree should never be mutated
-  return new DefaultProllyTree(tree.root, tree.hashers);
+  return new DefaultProllyTree(tree.root);
 }
 
 /**
@@ -171,7 +144,7 @@ export function cloneTree(tree: ProllyTree): ProllyTree {
  * @returns Associated Entry if found, otherwise returns a key.
  */
 export async function* search(
-  store: Pick<BucketStore, "get">,
+  store: Pick<BucketStore, "get" | "hashers">,
   tree: ProllyTree,
   keys: AwaitIterable<KeyLike[]>,
   options?: AbortOptions,
@@ -234,7 +207,7 @@ export async function* search(
  * @param range - start (inclusive) and end (exclusive) of key range to read.
  */
 export async function* range(
-  store: Pick<BucketStore, "get">,
+  store: Pick<BucketStore, "get" | "hashers">,
   tree: ProllyTree,
   range: KeyRange,
   options?: AbortOptions,
@@ -284,10 +257,10 @@ export async function* range(
  * @param options - an abort signal, and the most loads in flight while diffing
  */
 export async function* merge(
-  store: Pick<BucketStore, "get">,
+  store: Pick<BucketStore, "get" | "hashers">,
   target: ProllyTree,
   source: ProllyTree,
-  remoteStore?: Pick<BucketStore, "get">,
+  remoteStore?: Pick<BucketStore, "get" | "hashers">,
   choose?: (a: Entry, b: Entry) => Entry,
   options?: DiffOptions,
 ): AsyncIterable<ProllyTreeDiff> {
@@ -346,7 +319,7 @@ export async function* sync(
   store: BucketStore,
   target: ProllyTree,
   source: ProllyTree,
-  remoteStore?: Pick<BucketStore, "get">,
+  remoteStore?: Pick<BucketStore, "get" | "hashers">,
   options?: DiffOptions,
 ): AsyncIterable<CID[]> {
   remoteStore = remoteStore ?? store;

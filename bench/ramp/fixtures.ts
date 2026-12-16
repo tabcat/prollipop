@@ -76,8 +76,9 @@ export const openFixture = async (
   const { root } = JSON.parse(await readFile(`${path}.json`, "utf8"));
   const store = new LevelBlockstore(path);
   await store.open();
-  const tree = await loadTree(createBucketStore(store), CID.parse(root), {
-    hashers: hasherList,
-  });
+  const tree = await loadTree(
+    createBucketStore(store, { hashers: hasherList }),
+    CID.parse(root),
+  );
   return { store, tree, close: () => store.close() };
 };

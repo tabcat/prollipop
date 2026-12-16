@@ -24,11 +24,7 @@ import {
 import type { Bucket, Entry, ProllyTree } from "../src/interface.js";
 import { Update } from "../src/mutate.js";
 import { createBucket, loadBucket } from "../src/utils.js";
-import {
-  sha256 as sha256Hasher,
-  testHasherList,
-  testHashers,
-} from "./helpers/hashers.js";
+import { sha256 as sha256Hasher, testHashers } from "./helpers/hashers.js";
 import { referenceBuild, referenceEntryDiff } from "./helpers/reference.js";
 import { storeOf } from "./helpers/store.js";
 import {
@@ -360,9 +356,6 @@ describe("edge cases", () => {
     const tree = await loadTree(
       storeOf(blockstore),
       sha256Cid(sha256(rootBytes)),
-      {
-        hashers: testHasherList,
-      },
     );
 
     await expect(apply(blockstore, tree, [[b]])).rejects.toThrow(TypeError);
@@ -662,9 +655,6 @@ describe("diff with separate and untrusted blockstores", () => {
     const bad = await loadTree(
       storeOf(blockstore),
       sha256Cid(sha256(rootBytes)),
-      {
-        hashers: testHasherList,
-      },
     );
     const empty = createEmptyTree({ hashers: testHashers, average });
 
@@ -707,10 +697,7 @@ describe("diff with separate and untrusted blockstores", () => {
       for await (const _ of diff(
         storeOf(blockstore),
         left,
-        new DefaultProllyTree(badRoot, {
-          bucket: sha256Hasher,
-          boundary: sha256Hasher,
-        }),
+        new DefaultProllyTree(badRoot),
       )) {
         // drain
       }
@@ -840,10 +827,7 @@ describe("sync with an untrusted source", () => {
         for await (const _ of sync(
           storeOf(local),
           left,
-          new DefaultProllyTree(root, {
-            bucket: sha256Hasher,
-            boundary: sha256Hasher,
-          }),
+          new DefaultProllyTree(root),
           storeOf(remote),
         )) {
           // drain

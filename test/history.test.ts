@@ -61,8 +61,8 @@ async function reachable(
   tree: ProllyTree,
 ): Promise<Set<string>> {
   const seen = new Set<string>();
-  const stack: Uint8Array[] = [tree.root.getAddressed().cid.multihash.digest];
-  seen.add(hex(tree.root.getAddressed().cid.multihash.digest));
+  const stack: Uint8Array[] = [tree.root.getBlock().cid.multihash.digest];
+  seen.add(hex(tree.root.getBlock().cid.multihash.digest));
   const rootLevel = tree.root.level;
   if (rootLevel === 0) return seen;
 
@@ -96,11 +96,10 @@ async function apply(
   for await (const d of mutate(storeOf(blockstore), tree, updates)) {
     out.entryDiffs.push(...d.entries);
     for (const [r, a] of d.buckets) {
-      if (r != null)
-        out.removed.push(hex(r.getAddressed().cid.multihash.digest));
+      if (r != null) out.removed.push(hex(r.getBlock().cid.multihash.digest));
       if (a != null) {
-        out.added.push(hex(a.getAddressed().cid.multihash.digest));
-        const { cid, bytes } = a.getAddressed();
+        out.added.push(hex(a.getBlock().cid.multihash.digest));
+        const { cid, bytes } = a.getBlock();
         await blockstore.put(cid, bytes);
       }
     }
@@ -109,7 +108,7 @@ async function apply(
 }
 
 const digestsOf = (levels: ReturnType<typeof referenceBuild>) =>
-  new Set(levels.flat().map((b) => hex(b.getAddressed().cid.multihash.digest)));
+  new Set(levels.flat().map((b) => hex(b.getBlock().cid.multihash.digest)));
 
 const sortedModel = (model: Map<number, number>) =>
   [...model.entries()]
@@ -126,7 +125,7 @@ async function runHistory(
   const blockstore = new MemoryBlockstore();
   const tree = createEmptyTree({ hashers: testHashers, average });
   {
-    const { cid, bytes } = tree.root.getAddressed();
+    const { cid, bytes } = tree.root.getBlock();
     await blockstore.put(cid, bytes);
   }
   const model = new Map<number, number>();
@@ -169,11 +168,11 @@ async function runHistory(
     const refRoot = afterRef[afterRef.length - 1]![0]!;
 
     const label = `average ${average} seed ${seed} step ${step}`;
-    expect(hex(tree.root.getAddressed().cid.multihash.digest), label).toBe(
-      hex(refRoot.getAddressed().cid.multihash.digest),
+    expect(hex(tree.root.getBlock().cid.multihash.digest), label).toBe(
+      hex(refRoot.getBlock().cid.multihash.digest),
     );
-    expect(hex(tree.root.getAddressed().bytes), label).toBe(
-      hex(refRoot.getAddressed().bytes),
+    expect(hex(tree.root.getBlock().bytes), label).toBe(
+      hex(refRoot.getBlock().bytes),
     );
     expect(tree.root.level, label).toBe(refRoot.level);
 
@@ -245,8 +244,8 @@ describe("edge cases", () => {
       average,
       ids.map((i) => entryOf(i, v)),
     );
-    expect(hex(tree.root.getAddressed().cid.multihash.digest)).toBe(
-      hex(ref[ref.length - 1]![0]!.getAddressed().cid.multihash.digest),
+    expect(hex(tree.root.getBlock().cid.multihash.digest)).toBe(
+      hex(ref[ref.length - 1]![0]!.getBlock().cid.multihash.digest),
     );
   };
 
@@ -279,17 +278,17 @@ describe("edge cases", () => {
   it("no-op updates give no diffs and keep the root", async () => {
     const ids = Array.from({ length: 300 }, (_, i) => i);
     const { blockstore, tree } = await build(4, ids);
-    const root = hex(tree.root.getAddressed().cid.multihash.digest);
+    const root = hex(tree.root.getBlock().cid.multihash.digest);
     const applied = await apply(blockstore, tree, [
       [entryOf(5, 0), { ...entryOf(7, 9), strict: true }, numberToBytes(1000)],
     ]);
     expect(applied).toEqual({ entryDiffs: [], removed: [], added: [] });
-    expect(hex(tree.root.getAddressed().cid.multihash.digest)).toBe(root);
+    expect(hex(tree.root.getBlock().cid.multihash.digest)).toBe(root);
   });
 
   it("empty updates keep a single-bucket tree", async () => {
     const { blockstore, tree } = await build(32, [1, 2]);
-    const root = hex(tree.root.getAddressed().cid.multihash.digest);
+    const root = hex(tree.root.getBlock().cid.multihash.digest);
     expect(await apply(blockstore, tree, [[]])).toEqual({
       entryDiffs: [],
       removed: [],
@@ -300,16 +299,16 @@ describe("edge cases", () => {
       removed: [],
       added: [],
     });
-    expect(hex(tree.root.getAddressed().cid.multihash.digest)).toBe(root);
+    expect(hex(tree.root.getBlock().cid.multihash.digest)).toBe(root);
   });
 
   it("merging identical single-bucket trees changes nothing", async () => {
     const { blockstore, tree } = await build(32, [1, 2]);
-    const root = hex(tree.root.getAddressed().cid.multihash.digest);
+    const root = hex(tree.root.getBlock().cid.multihash.digest);
     for await (const _ of merge(storeOf(blockstore), tree, cloneTree(tree))) {
       expect.fail("no diffs expected");
     }
-    expect(hex(tree.root.getAddressed().cid.multihash.digest)).toBe(root);
+    expect(hex(tree.root.getBlock().cid.multihash.digest)).toBe(root);
   });
 
   it("rejects an invalid stored bucket that a shrink would make the root", async () => {
@@ -373,12 +372,12 @@ describe("edge cases", () => {
         for (const [r, a] of d.buckets) {
           if (r != null) removed.push(r);
           if (a != null) {
-            const { cid, bytes } = a.getAddressed();
+            const { cid, bytes } = a.getBlock();
             await blockstore.put(cid, bytes);
           }
         }
       }
-      for (const r of removed) await blockstore.delete(r.getAddressed().cid);
+      for (const r of removed) await blockstore.delete(r.getBlock().cid);
       expect(await reachable(blockstore, tree)).toEqual(
         digestsOf(
           referenceBuild(
@@ -393,7 +392,7 @@ describe("edge cases", () => {
   it("keeps the tree when the input fails part way", async () => {
     const ids = Array.from({ length: 2000 }, (_, i) => i);
     const { blockstore, tree } = await build(4, ids);
-    const root = hex(tree.root.getAddressed().cid.multihash.digest);
+    const root = hex(tree.root.getBlock().cid.multihash.digest);
     let yielded = 0;
     const run = async (updates: AsyncIterable<Update[]> | Update[][]) => {
       for await (const _ of mutate(storeOf(blockstore), tree, updates))
@@ -410,7 +409,7 @@ describe("edge cases", () => {
     await expect(run(dies())).rejects.toThrow("source died");
     // windows before the failure were already yielded
     expect(yielded).toBeGreaterThan(0);
-    expect(hex(tree.root.getAddressed().cid.multihash.digest)).toBe(root);
+    expect(hex(tree.root.getBlock().cid.multihash.digest)).toBe(root);
   });
 
   it("closes the input when the consumer stops early", async () => {
@@ -474,7 +473,7 @@ describe("edge cases", () => {
       yielded++;
       for (const [, a] of d.buckets) {
         if (a != null) {
-          const { cid, bytes } = a.getAddressed();
+          const { cid, bytes } = a.getBlock();
           await blockstore.put(cid, bytes);
         }
       }
@@ -484,8 +483,8 @@ describe("edge cases", () => {
       4,
       ids.map((i) => entryOf(i, i === 1000 ? 9 : 0)),
     );
-    expect(hex(tree.root.getAddressed().cid.multihash.digest)).toBe(
-      hex(ref.at(-1)![0]!.getAddressed().cid.multihash.digest),
+    expect(hex(tree.root.getBlock().cid.multihash.digest)).toBe(
+      hex(ref.at(-1)![0]!.getBlock().cid.multihash.digest),
     );
   });
 
@@ -689,10 +688,7 @@ describe("diff with separate and untrusted blockstores", () => {
       },
       testHashers,
     );
-    await blockstore.put(
-      badRoot.getAddressed().cid,
-      badRoot.getAddressed().bytes,
-    );
+    await blockstore.put(badRoot.getBlock().cid, badRoot.getBlock().bytes);
     const drain = async () => {
       for await (const _ of diff(
         storeOf(blockstore),
@@ -722,7 +718,7 @@ describe("sync with an untrusted source", () => {
   const b0 = createIsBoundary(sha256Hasher, AVG, 0);
   const b1 = createIsBoundary(sha256Hasher, AVG, 1);
   const put = async (bs: MemoryBlockstore, b: Bucket) => {
-    const { cid, bytes } = b.getAddressed();
+    const { cid, bytes } = b.getBlock();
     await bs.put(cid, bytes);
     return b;
   };
@@ -800,8 +796,8 @@ describe("sync with an untrusted source", () => {
           AVG,
           1,
           [
-            new DefaultEntry(x, Dx.getAddressed().cid),
-            new DefaultEntry(c0, D.getAddressed().cid),
+            new DefaultEntry(x, Dx.getBlock().cid),
+            new DefaultEntry(c0, D.getBlock().cid),
           ],
           { isTail: true, isHead: false },
           testHashers,
@@ -813,8 +809,8 @@ describe("sync with an untrusted source", () => {
           AVG,
           2,
           [
-            new DefaultEntry(c0, E.getAddressed().cid),
-            new DefaultEntry(lEntry.key, L.getAddressed().cid),
+            new DefaultEntry(c0, E.getBlock().cid),
+            new DefaultEntry(lEntry.key, L.getBlock().cid),
           ],
           { isTail: true, isHead: true },
           testHashers,
@@ -903,10 +899,8 @@ describe("diff matches the reference", () => {
         )) {
           entryDiffs.push(...d.entries);
           for (const [r, a] of d.buckets) {
-            if (r != null)
-              removed.push(hex(r.getAddressed().cid.multihash.digest));
-            if (a != null)
-              added.push(hex(a.getAddressed().cid.multihash.digest));
+            if (r != null) removed.push(hex(r.getBlock().cid.multihash.digest));
+            if (a != null) added.push(hex(a.getBlock().cid.multihash.digest));
           }
         }
 
@@ -966,7 +960,7 @@ async function runGen(
   const blockstore = new MemoryBlockstore();
   const tree = createEmptyTree({ hashers: testHashers, average });
   {
-    const { cid, bytes } = tree.root.getAddressed();
+    const { cid, bytes } = tree.root.getBlock();
     await blockstore.put(cid, bytes);
   }
   const model = new Map<number, number>();
@@ -1000,8 +994,8 @@ async function runGen(
     const afterRef = referenceBuild(average, after);
     const refRoot = afterRef[afterRef.length - 1]![0]!;
     const label = `avg ${average} seed ${seed} step ${step}`;
-    expect(hex(tree.root.getAddressed().bytes), label).toBe(
-      hex(refRoot.getAddressed().bytes),
+    expect(hex(tree.root.getBlock().bytes), label).toBe(
+      hex(refRoot.getBlock().bytes),
     );
     expect(await reachable(blockstore, tree), label).toEqual(
       digestsOf(afterRef),
@@ -1121,8 +1115,8 @@ describe("windows around an untouched bucket", () => {
           .map((i) => entryOf(i, i === edit ? 9 : 0));
         const afterRef = referenceBuild(average, after);
         const label = `average ${average} n ${n}`;
-        expect(hex(tree.root.getAddressed().cid.multihash.digest), label).toBe(
-          hex(afterRef.at(-1)![0]!.getAddressed().cid.multihash.digest),
+        expect(hex(tree.root.getBlock().cid.multihash.digest), label).toBe(
+          hex(afterRef.at(-1)![0]!.getBlock().cid.multihash.digest),
         );
         expect(await reachable(blockstore, tree), label).toEqual(
           digestsOf(afterRef),
@@ -1150,7 +1144,7 @@ describe("known answers", () => {
           ids.map((i) => entryOf(i, i % 7)),
         )
           .at(-1)![0]!
-          .getAddressed().cid.multihash.digest,
+          .getBlock().cid.multihash.digest,
       ),
     );
     expect(roots).toEqual(KNOWN_ROOTS);

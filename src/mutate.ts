@@ -600,12 +600,8 @@ async function* rebuildLevel(
       ),
     );
 
-    const oldDigests = new Set(
-      olds.map((b) => toHex(b.getAddressed().cid.bytes)),
-    );
-    const newDigests = new Set(
-      news.map((b) => toHex(b.getAddressed().cid.bytes)),
-    );
+    const oldDigests = new Set(olds.map((b) => toHex(b.getBlock().cid.bytes)));
+    const newDigests = new Set(news.map((b) => toHex(b.getBlock().cid.bytes)));
 
     pushAll(summary.next, diffUpdates(upOf(olds), upOf(news)));
     summary.rebuilt += news.length;
@@ -614,15 +610,13 @@ async function* rebuildLevel(
 
     return {
       removed: olds.filter(
-        (b) => !newDigests.has(toHex(b.getAddressed().cid.bytes)),
+        (b) => !newDigests.has(toHex(b.getBlock().cid.bytes)),
       ),
       // above the old root the old bucket was never stored: every new
       // bucket joins the tree
       added: source.virtual
         ? news
-        : news.filter(
-            (b) => !oldDigests.has(toHex(b.getAddressed().cid.bytes)),
-          ),
+        : news.filter((b) => !oldDigests.has(toHex(b.getBlock().cid.bytes))),
       entryDiffs:
         level === 0
           ? entryDiff(
@@ -937,7 +931,7 @@ async function* mutateLevels(
     while (frontier.length > 0) {
       const below: PlacedBucket[] = [];
       for (const node of frontier) {
-        const d = toHex(node.bucket.getAddressed().cid.bytes);
+        const d = toHex(node.bucket.getBlock().cid.bytes);
         if (seen.has(d)) continue;
         seen.add(d);
         removed.push(node.bucket);

@@ -108,7 +108,7 @@ export function referenceBuild(average: number, entries: Entry[]): Bucket[][] {
       (b) =>
         new DefaultEntry(
           b.entries[b.entries.length - 1]!.key,
-          b.getAddressed().cid,
+          b.getBlock().cid,
         ),
     );
     level++;

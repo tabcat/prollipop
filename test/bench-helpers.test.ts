@@ -102,9 +102,7 @@ describe("workload", () => {
   it("buildTree is the same tree whatever the batch size", async () => {
     const a = await buildTree(new MemoryBlockstore(), 1000);
     const b = await buildTree(new MemoryBlockstore(), 1000, { batch: 300 });
-    expect(b.root.getAddressed().cid.equals(a.root.getAddressed().cid)).toBe(
-      true,
-    );
+    expect(b.root.getBlock().cid.equals(a.root.getBlock().cid)).toBe(true);
   });
 });
 

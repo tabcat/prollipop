@@ -27,12 +27,12 @@ const buildTree = async (
   ])) {
     for (const [, added] of buckets) {
       if (added != null) {
-        const { cid, bytes } = added.getAddressed();
+        const { cid, bytes } = added.getBlock();
         await blockstore.put(cid, bytes);
       }
     }
   }
-  return { tree, root: tree.root.getAddressed().cid };
+  return { tree, root: tree.root.getBlock().cid };
 };
 
 const readAll = async (

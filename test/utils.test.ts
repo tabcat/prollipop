@@ -34,7 +34,7 @@ vi.mock("../src/boundary.js");
 describe("utils", () => {
   describe("bucket CIDs", () => {
     it("addresses a bucket by its dag-cbor sha2-256 CID", () => {
-      expect(bucket.getAddressed().cid).to.deep.equal(cid);
+      expect(bucket.getBlock().cid).to.deep.equal(cid);
     });
   });
 
@@ -51,7 +51,7 @@ describe("utils", () => {
   describe("getBucketEntry", () => {
     it("returns the entry for a given bucket", () => {
       expect(getBucketEntry(bucket)).to.deep.equal(
-        new DefaultEntry(entry.key, bucket.getAddressed().cid),
+        new DefaultEntry(entry.key, bucket.getBlock().cid),
       );
     });
 
@@ -138,7 +138,7 @@ describe("utils", () => {
 
   describe("loadBucket", () => {
     it("returns a root bucket from a blockstore for the given hash", async () => {
-      const { cid } = oddTree.root.getAddressed();
+      const { cid } = oddTree.root.getBlock();
       expect(
         await loadBucket(
           storeOf(blockstore),
@@ -165,7 +165,7 @@ describe("utils", () => {
       await expect(() =>
         loadBucket(
           storeOf(blockstore),
-          bucket.getAddressed().cid,
+          bucket.getBlock().cid,
           { isTail: true, isHead: true },
           testHashers,
         ),

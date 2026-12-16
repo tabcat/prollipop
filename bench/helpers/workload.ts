@@ -118,7 +118,7 @@ export const applyAll = async (
     const puts: Promise<unknown>[] = [];
     for (const [, added] of buckets) {
       if (added == null) continue;
-      const { cid, bytes } = added.getAddressed();
+      const { cid, bytes } = added.getBlock();
       puts.push(Promise.resolve(blockstore.put(cid, bytes)));
       stored++;
     }
@@ -145,7 +145,7 @@ export const buildTree = async (
   options: BuildOptions = {},
 ): Promise<ProllyTree> => {
   const tree = createEmptyTree({ hashers, average: options.average });
-  const { cid, bytes } = tree.root.getAddressed();
+  const { cid, bytes } = tree.root.getBlock();
   await blockstore.put(cid, bytes);
   const batch = options.batch ?? n;
   for (let start = 0; start < n; start += batch) {

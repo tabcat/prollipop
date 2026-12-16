@@ -21,7 +21,7 @@ async function build(ids: number[]): Promise<[MemoryBlockstore, ProllyTree]> {
   const tree = createEmptyTree({ hashers: testHashers, average: 32 });
   for await (const d of mutate(storeOf(bs), tree, [ids.map(entryOf)])) {
     for (const [, a] of d.buckets) {
-      if (a) await bs.put(a.getAddressed().cid, a.getAddressed().bytes);
+      if (a) await bs.put(a.getBlock().cid, a.getBlock().bytes);
     }
   }
   return [bs, tree];

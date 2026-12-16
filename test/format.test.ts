@@ -55,7 +55,7 @@ const build = async (
   ])) {
     for (const [, a] of buckets) {
       if (a != null) {
-        await blockstore.put(a.getAddressed().cid, a.getAddressed().bytes);
+        await blockstore.put(a.getBlock().cid, a.getBlock().bytes);
       }
     }
   }
@@ -98,10 +98,7 @@ describe("bucket format", () => {
     const blockstore = new MemoryBlockstore();
     const tree = createEmptyTree({ hashers: testHashers, average: 4 });
     await build(blockstore, tree, 200);
-    const root = decode(tree.root.getAddressed().bytes) as Record<
-      string,
-      unknown
-    >;
+    const root = decode(tree.root.getBlock().bytes) as Record<string, unknown>;
     expect(root["v"]).toBe(1);
     expect(root["mh"]).toBe(0x12);
     expect(Object.keys(root)).toEqual([
@@ -119,10 +116,7 @@ describe("bucket format", () => {
     const blockstore = new MemoryBlockstore();
     const tree = createEmptyTree({ hashers: testHashers, average: 4 });
     await build(blockstore, tree, 200);
-    const root = decode(tree.root.getAddressed().bytes) as Record<
-      string,
-      unknown
-    >;
+    const root = decode(tree.root.getBlock().bytes) as Record<string, unknown>;
     const cid = await storeAs(blockstore, { ...root, v: 2 });
     await expect(loadTree(storeOf(blockstore), cid)).rejects.toThrow(
       "unsupported bucket version 2",
@@ -150,7 +144,7 @@ describe("bucket format", () => {
       average: 4,
     });
     await build(blockstore, tree, 50);
-    const cid = tree.root.getAddressed().cid;
+    const cid = tree.root.getBlock().cid;
     const error = await loadTree(storeOf(blockstore), cid).catch(
       (e: Error) => e,
     );
@@ -168,7 +162,7 @@ describe("bucket format", () => {
     await build(blockstore, tree, 200);
     expect(tree.root.level).toBeGreaterThan(0);
 
-    const root = decode(tree.root.getAddressed().bytes) as {
+    const root = decode(tree.root.getBlock().bytes) as {
       entries: [Uint8Array, CID][];
     } & Record<string, unknown>;
     const first = root.entries[0]![1];
@@ -216,7 +210,7 @@ describe("bucket format", () => {
         ),
       );
 
-      const cid = source.root.getAddressed().cid;
+      const cid = source.root.getBlock().cid;
       expect(cid.multihash.code).toBe(0x13);
       const reloaded = await loadTree(storeOf(b, [sha512]), cid);
       expect(reloaded.root.mh).toBe(sha512.code);

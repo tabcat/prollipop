@@ -79,7 +79,7 @@ describe("bucket codec", async () => {
       );
     });
     bench(`decodeBucket (average ${average}, ${n} entries)`, () => {
-      decodeBucket(bucket.getAddressed(), bucket.getContext(), hashers);
+      decodeBucket(bucket.getBlock(), bucket.getContext(), hashers);
     });
   }
 });

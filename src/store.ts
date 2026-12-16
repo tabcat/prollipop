@@ -49,7 +49,7 @@ export function createBucketStore(
       return blockstore.has(cid, storeOptions(options));
     },
     async put(bucket: DecodedBucket, options) {
-      const { cid, bytes } = bucket.getAddressed();
+      const { cid, bytes } = bucket.getBlock();
       await blockstore.put(cid, bytes, storeOptions(options));
     },
   };

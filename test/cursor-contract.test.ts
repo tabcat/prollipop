@@ -58,7 +58,7 @@ describe("cursor contract", () => {
         );
         const blockstore = new MemoryBlockstore();
         for (const b of levels.flat()) {
-          await blockstore.put(b.getAddressed().cid, b.getAddressed().bytes);
+          await blockstore.put(b.getBlock().cid, b.getBlock().bytes);
         }
         const tree = new DefaultProllyTree(levels[levels.length - 1]![0]!);
 
@@ -71,8 +71,8 @@ describe("cursor contract", () => {
           ) => {
             const b = getCurrentBucket(cursor);
             expect(b.level, label).toBe(L);
-            expect(hex(b.getAddressed().cid.multihash.digest), label).toBe(
-              hex(level[j]!.getAddressed().cid.multihash.digest),
+            expect(hex(b.getBlock().cid.multihash.digest), label).toBe(
+              hex(level[j]!.getBlock().cid.multihash.digest),
             );
             const { isTail, isHead } = b.getContext();
             expect(isTail, label).toBe(j === 0);

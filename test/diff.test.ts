@@ -24,19 +24,19 @@ describe("diff", () => {
     })) {
       entries.push(...d.entries);
       for (const [r, a] of d.buckets) {
-        r != null && removed.push(hex(r.getAddressed().cid.multihash.digest));
-        a != null && added.push(hex(a.getAddressed().cid.multihash.digest));
+        r != null && removed.push(hex(r.getBlock().cid.multihash.digest));
+        a != null && added.push(hex(a.getBlock().cid.multihash.digest));
       }
     }
 
     expect(entries).to.deep.equal(oddTreeEntries.map((e) => [e, null]));
     expect(added).to.deep.equal([
-      hex(emptyBucket.getAddressed().cid.multihash.digest),
+      hex(emptyBucket.getBlock().cid.multihash.digest),
     ]);
     expect(removed.sort()).to.deep.equal(
       oddTreeState
         .flat()
-        .map((b) => hex(b.getAddressed().cid.multihash.digest))
+        .map((b) => hex(b.getBlock().cid.multihash.digest))
         .sort(),
     );
   });

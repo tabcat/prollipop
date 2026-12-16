@@ -145,13 +145,13 @@ describe("compare", () => {
   describe("buckets", () => {
     describe("compareBucketDigests", () => {
       const bucket1 = {
-        getAddressed: () => ({
+        getBlock: () => ({
           cid: { multihash: { digest: new Uint8Array([1]) } },
           bytes: new Uint8Array(),
         }),
       } as unknown as Bucket;
       const bucket2 = {
-        getAddressed: () => ({
+        getBlock: () => ({
           cid: { multihash: { digest: new Uint8Array([2]) } },
           bytes: new Uint8Array(),
         }),

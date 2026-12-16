@@ -40,7 +40,7 @@ const apply = async (
   ])) {
     for (const [, a] of buckets) {
       if (a != null) {
-        const { cid, bytes } = a.getAddressed();
+        const { cid, bytes } = a.getBlock();
         added.push(cid);
         await blockstore.put(cid, bytes);
       }
@@ -98,7 +98,7 @@ describe("CID links", () => {
     // a generic walk: fetch and decode dag-cbor blocks, record other links
     const buckets = new Set<string>();
     const values = new Set<string>();
-    const queue = [tree.root.getAddressed().cid];
+    const queue = [tree.root.getBlock().cid];
     while (queue.length > 0) {
       const cid = queue.pop()!;
       if (cid.code !== 0x71) {
@@ -145,7 +145,7 @@ describe("CID links", () => {
         storeOf(a),
       ),
     );
-    const reloaded = await loadTree(storeOf(b), source.root.getAddressed().cid);
+    const reloaded = await loadTree(storeOf(b), source.root.getBlock().cid);
     const vals = (await readAll(b, reloaded)).map((e) => e.val);
     expect(vals.map((v) => v.bytes)).toEqual(forms.map((f) => f.bytes));
   });
@@ -199,7 +199,7 @@ describe("CID links", () => {
         );
         expect(tree.root.level).toBeGreaterThan(0);
 
-        const root = decode(tree.root.getAddressed().bytes) as {
+        const root = decode(tree.root.getBlock().bytes) as {
           entries: [Uint8Array, CID][];
         };
         root.entries[0]![1] = link;

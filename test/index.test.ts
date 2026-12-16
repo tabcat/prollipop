@@ -47,7 +47,7 @@ describe("index", () => {
   describe("loadTree", () => {
     it("loads a tree from the blockstore", async () => {
       const blockstore = new MemoryBlockstore();
-      const { cid, bytes } = tree.root.getAddressed();
+      const { cid, bytes } = tree.root.getBlock();
       blockstore.put(cid, bytes);
       const loadedTree = await loadTree(storeOf(blockstore), cid);
       expect(loadedTree).to.deep.equal(tree);
@@ -199,7 +199,7 @@ describe("index", () => {
 
       expect(target).to.not.deep.equal(tree);
 
-      const { cid, bytes } = tree.root.getAddressed();
+      const { cid, bytes } = tree.root.getBlock();
 
       for await (const cids of sync(
         storeOf(localBlockstore),
@@ -224,7 +224,7 @@ describe("index", () => {
       }) as MemoryBlockstore;
       const target = createEmptyTree({ hashers: testHashers, average });
 
-      const { cid, bytes } = tree.root.getAddressed();
+      const { cid, bytes } = tree.root.getBlock();
 
       for await (const _ of sync(
         storeOf(localBlockstore),

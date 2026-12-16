@@ -28,7 +28,7 @@ const checkMerge = async (
   for await (const diff of merge(storeOf(blockstore), clone1, tree2)) {
     for (const [_, added] of diff.buckets) {
       if (added) {
-        const { cid, bytes } = added.getAddressed();
+        const { cid, bytes } = added.getBlock();
         blockstore.put(cid, bytes);
       }
     }

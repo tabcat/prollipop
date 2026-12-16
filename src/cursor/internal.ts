@@ -208,7 +208,7 @@ export const moveDown = async (
 
     // previousBuckets runs from the root down, like currentBuckets
     const cached = previousBuckets?.[state.currentBuckets.length];
-    if (cached != null && cached.getAddressed().cid.equals(cid)) {
+    if (cached != null && cached.getBlock().cid.equals(cid)) {
       state.currentBuckets.push(cached);
     } else {
       const expected = {

@@ -30,7 +30,7 @@ class Counting extends MemoryBlockstore {
 async function apply(bs: MemoryBlockstore, tree: ProllyTree, u: Update[][]) {
   for await (const d of mutate(storeOf(bs), tree, u))
     for (const [, a] of d.buckets)
-      if (a) await bs.put(a.getAddressed().cid, a.getAddressed().bytes);
+      if (a) await bs.put(a.getBlock().cid, a.getBlock().bytes);
 }
 
 describe("loads only what it needs", () => {

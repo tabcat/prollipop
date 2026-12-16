@@ -315,7 +315,7 @@ const networkRamp = (from: "scratch" | "behind"): Ramp => ({
       if (from === "scratch") {
         target = createEmptyTree({ hashers });
         targetStore = targetTop.store;
-        const { cid, bytes } = target.root.getAddressed();
+        const { cid, bytes } = target.root.getBlock();
         await targetStore.put(cid, bytes);
       } else {
         // the source is 1000 edits ahead of the fixture the target holds

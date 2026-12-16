@@ -59,7 +59,7 @@ async function build(ids: number[], average = 4) {
   ])) {
     for (const [, a] of d.buckets) {
       if (a != null) {
-        const { cid, bytes } = a.getAddressed();
+        const { cid, bytes } = a.getBlock();
         await blockstore.put(cid, bytes);
       }
     }
@@ -80,7 +80,7 @@ describe("abort signals", () => {
     const { blockstore, tree } = await build(ids);
     const other = cloneTree(tree);
     const signal = AbortSignal.abort();
-    const root = tree.root.getAddressed().cid;
+    const root = tree.root.getBlock().cid;
     const opts = { signal };
 
     await expect(
@@ -122,7 +122,7 @@ describe("abort signals", () => {
     )) {
       for (const [, a] of d.buckets) {
         if (a != null) {
-          await blockstore.put(a.getAddressed().cid, a.getAddressed().bytes);
+          await blockstore.put(a.getBlock().cid, a.getBlock().bytes);
         }
       }
     }
@@ -172,8 +172,8 @@ describe("abort signals", () => {
         if (a != null)
           await MemoryBlockstore.prototype.put.call(
             blockstore,
-            a.getAddressed().cid,
-            a.getAddressed().bytes,
+            a.getBlock().cid,
+            a.getBlock().bytes,
           );
     blockstore.signals = [];
     await drain(
@@ -203,7 +203,7 @@ describe("abort signals", () => {
     expect(local.signals.length).toBeGreaterThan(0);
     expect(local.signals.every((s) => s === signal)).toBe(true);
     checkAll("sync");
-    await loadTree(storeOf(blockstore), other.root.getAddressed().cid, {
+    await loadTree(storeOf(blockstore), other.root.getBlock().cid, {
       signal,
     });
     checkAll("loadTree");
@@ -221,7 +221,7 @@ describe("abort signals", () => {
     ]))
       for (const [, a] of d.buckets)
         if (a != null)
-          await blockstore.put(a.getAddressed().cid, a.getAddressed().bytes);
+          await blockstore.put(a.getBlock().cid, a.getBlock().bytes);
     const stopAfterFirst = async <T>(
       make: (s: AbortSignal) => AsyncIterable<T>,
     ) => {
@@ -258,7 +258,7 @@ describe("abort signals", () => {
     const blockstore = new Deaf();
     for await (const { cid, bytes } of source.getAll())
       await blockstore.put(cid, bytes);
-    const root = hex(tree.root.getAddressed().cid.multihash.digest);
+    const root = hex(tree.root.getBlock().cid.multihash.digest);
     for (const abortAt of [0, 1, 5]) {
       const controller = new AbortController();
       async function* updates() {
@@ -274,13 +274,13 @@ describe("abort signals", () => {
           }),
         ),
       ).rejects.toThrow("stop");
-      expect(hex(tree.root.getAddressed().cid.multihash.digest)).toBe(root);
+      expect(hex(tree.root.getBlock().cid.multihash.digest)).toBe(root);
     }
   });
 
   it("aborting mid-mutate yields nothing, keeps the root and closes the input", async () => {
     const { blockstore, tree } = await build(ids);
-    const root = hex(tree.root.getAddressed().cid.multihash.digest);
+    const root = hex(tree.root.getBlock().cid.multihash.digest);
     const controller = new AbortController();
     blockstore.gets = 0;
     blockstore.onGet = (n) => {
@@ -306,7 +306,7 @@ describe("abort signals", () => {
     ).rejects.toThrow("stop");
     expect(yielded).toBe(0);
     expect(closed).toBe(true);
-    expect(hex(tree.root.getAddressed().cid.multihash.digest)).toBe(root);
+    expect(hex(tree.root.getBlock().cid.multihash.digest)).toBe(root);
   });
 
   it("aborting mid-sync never moves the target root", async () => {
@@ -318,7 +318,7 @@ describe("abort signals", () => {
     ])) {
       for (const [, a] of d.buckets) {
         if (a != null)
-          await blockstore.put(a.getAddressed().cid, a.getAddressed().bytes);
+          await blockstore.put(a.getBlock().cid, a.getBlock().bytes);
       }
     }
     for await (const { cid, bytes } of blockstore.getAll())
@@ -327,7 +327,7 @@ describe("abort signals", () => {
     for await (const { cid, bytes } of blockstore.getAll())
       await local.put(cid, bytes);
     const target = cloneTree(tree);
-    const before = hex(target.root.getAddressed().cid.multihash.digest);
+    const before = hex(target.root.getBlock().cid.multihash.digest);
     const controller = new AbortController();
     remote.gets = 0;
     remote.onGet = (n) => {
@@ -340,7 +340,7 @@ describe("abort signals", () => {
         }),
       ),
     ).rejects.toThrow("stop");
-    expect(hex(target.root.getAddressed().cid.multihash.digest)).toBe(before);
+    expect(hex(target.root.getBlock().cid.multihash.digest)).toBe(before);
   });
   it("passes the signal when mutate drops levels from the old tree", async () => {
     const { blockstore, tree } = await build(ids);
@@ -378,8 +378,8 @@ describe("abort signals", () => {
         if (a != null)
           await MemoryBlockstore.prototype.put.call(
             blockstore,
-            a.getAddressed().cid,
-            a.getAddressed().bytes,
+            a.getBlock().cid,
+            a.getBlock().bytes,
           );
     const controller = new AbortController();
     blockstore.signals = [];

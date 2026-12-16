@@ -51,7 +51,7 @@ const caching = (inner: BucketStore) => {
     has: (cid, options) => inner.has(cid, options),
     async put(bucket, options) {
       await inner.put(bucket, options);
-      cache.set(bucket.getAddressed().cid.toString(), bucket);
+      cache.set(bucket.getBlock().cid.toString(), bucket);
     },
   };
   return store;
@@ -86,7 +86,7 @@ describe("bucket stores", () => {
       createBucketStore(blockstore, { hashers: testHasherList }),
     );
 
-    const loaded = await loadTree(store, tree.root.getAddressed().cid);
+    const loaded = await loadTree(store, tree.root.getBlock().cid);
     const first = await readAll(store, loaded);
     expect(first).toHaveLength(500);
 
@@ -144,9 +144,7 @@ describe("bucket stores", () => {
       expect(await local.has(cid)).toBe(true);
       expect(local.cache.has(cid.toString())).toBe(true);
     }
-    expect(target.root.getAddressed().cid).toEqual(
-      source.root.getAddressed().cid,
-    );
+    expect(target.root.getBlock().cid).toEqual(source.root.getBlock().cid);
     expect(await readAll(local, target)).toHaveLength(300);
   });
 });

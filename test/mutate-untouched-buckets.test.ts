@@ -22,17 +22,17 @@ const id = (x: Uint8Array) =>
 const entryOf = (k: number, v: number) =>
   new DefaultEntry(numberToBytes(k), valueOf(v));
 const digests = (levels: ReturnType<typeof referenceBuild>) =>
-  new Set(levels.flat().map((b) => hex(b.getAddressed().cid.multihash.digest)));
+  new Set(levels.flat().map((b) => hex(b.getBlock().cid.multihash.digest)));
 
 async function apply(bs: MemoryBlockstore, tree: ProllyTree, u: Update[]) {
   const removed = new Set<string>();
   const added = new Set<string>();
   for await (const d of mutate(storeOf(bs), tree, [u])) {
     for (const [r, a] of d.buckets) {
-      if (r) removed.add(hex(r.getAddressed().cid.multihash.digest));
+      if (r) removed.add(hex(r.getBlock().cid.multihash.digest));
       if (a) {
-        added.add(hex(a.getAddressed().cid.multihash.digest));
-        await bs.put(a.getAddressed().cid, a.getAddressed().bytes);
+        added.add(hex(a.getBlock().cid.multihash.digest));
+        await bs.put(a.getBlock().cid, a.getBlock().bytes);
       }
     }
   }
@@ -81,8 +81,8 @@ describe("gap shapes around windows (exact root detection)", () => {
               const got = await apply(bs, tree, updates);
               const afterRef = referenceBuild(average, after);
               const label = `avg ${average} n ${n} L ${L} mask ${mask.toString(2)} edit ${edit}`;
-              expect(hex(tree.root.getAddressed().bytes), label).toBe(
-                hex(afterRef.at(-1)![0]!.getAddressed().bytes),
+              expect(hex(tree.root.getBlock().bytes), label).toBe(
+                hex(afterRef.at(-1)![0]!.getBlock().bytes),
               );
               const o = digests(ref);
               const nn = digests(afterRef);

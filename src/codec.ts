@@ -26,8 +26,8 @@ import {
 } from "./hashers.js";
 import { DefaultBucket, DefaultDecodedBucket, DefaultEntry } from "./impls.js";
 import type {
-  Addressed,
   Bucket,
+  BucketBlock,
   BucketContext,
   DecodedBucket,
   Entry,
@@ -289,7 +289,7 @@ export function encodeBucket(
   context: BucketContext,
   hashers: TreeHashers,
   expected?: Expected,
-): Addressed {
+): BucketBlock {
   validateEntriesLength(
     entries.length,
     level,
@@ -393,7 +393,7 @@ const isCanonicalHeader = (
  * @returns
  */
 export function decodeBucketBytes(
-  addressed: Addressed,
+  addressed: BucketBlock,
   resolve: HasherResolver,
 ): DecodedBucket {
   const { cid } = addressed;
@@ -507,7 +507,7 @@ export function placeBucket(
   hashers: TreeHashers,
   expected?: Expected,
 ): Bucket {
-  const addressed = decoded.getAddressed();
+  const addressed = decoded.getBlock();
   const name = (): string => addressed.cid.toString();
 
   if (addressed.cid.multihash.code !== hashers.bucket.code) {
@@ -587,7 +587,7 @@ export function placeBucket(
  * @returns
  */
 export function decodeBucket(
-  addressed: Addressed,
+  addressed: BucketBlock,
   context: BucketContext,
   hashers: TreeHashers,
   expected?: Expected,

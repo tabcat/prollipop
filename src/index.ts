@@ -336,7 +336,7 @@ export async function* sync(
     // leaves no write running unobserved
     const missing: Bucket[] = [];
     for (const s of added) {
-      if (!(await store.has(s.getAddressed().cid, storeOptions(options)))) {
+      if (!(await store.has(s.getBlock().cid, storeOptions(options)))) {
         missing.push(s);
       }
     }
@@ -345,7 +345,7 @@ export async function* sync(
       await Promise.all(
         missing.map((s) => store.put(s, storeOptions(options))),
       );
-      yield missing.map((s) => s.getAddressed().cid);
+      yield missing.map((s) => s.getBlock().cid);
     }
   }
 

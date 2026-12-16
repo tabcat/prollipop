@@ -30,7 +30,7 @@ export const getBucketEntry = (bucket: Bucket): Entry | null => {
     return null;
   }
 
-  return new DefaultEntry(boundary.key, bucket.getAddressed().cid);
+  return new DefaultEntry(boundary.key, bucket.getBlock().cid);
 };
 
 export function getEntryRange(entries: Entry[]): KeyRange {

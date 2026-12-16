@@ -27,7 +27,7 @@ import { numberToBytes, valueOf } from "./helpers/utils.js";
 const entryOf = (k: number): Entry =>
   new DefaultEntry(numberToBytes(k), valueOf(k));
 
-const rootCid = (tree: ProllyTree) => tree.root.getAddressed().cid;
+const rootCid = (tree: ProllyTree) => tree.root.getBlock().cid;
 
 const apply = async (
   blockstore: LevelBlockstore,
@@ -39,7 +39,7 @@ const apply = async (
   ])) {
     for (const [, added] of buckets) {
       if (added != null) {
-        const { cid, bytes } = added.getAddressed();
+        const { cid, bytes } = added.getBlock();
         await blockstore.put(cid, bytes);
       }
     }

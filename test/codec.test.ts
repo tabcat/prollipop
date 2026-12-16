@@ -25,7 +25,7 @@ import {
   average,
   bucket,
   context,
-  emptyAddressed,
+  emptyBlock,
   emptyBucket,
   encodedBucket,
   encodedEntries,
@@ -784,7 +784,7 @@ describe("codec", () => {
     it("throws when non-root bucket has less than one entry", () => {
       const context = { isTail: false, isHead: true };
 
-      expect(() => decodeBucket(emptyAddressed, context, testHashers)).toThrow(
+      expect(() => decodeBucket(emptyBlock, context, testHashers)).toThrow(
         "non-root bucket must have at least one entry.",
       );
     });

@@ -16,7 +16,7 @@ export const buildProllyTree = (
   const levels = referenceBuild(average, entries);
 
   for (const b of levels.flat()) {
-    const { cid, bytes } = b.getAddressed();
+    const { cid, bytes } = b.getBlock();
     blockstore.put(cid, bytes);
   }
 

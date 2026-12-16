@@ -49,7 +49,7 @@ export const saveFixture = async (
   // written last: its presence means the fixture is complete
   await writeFile(
     `${path}.json`,
-    JSON.stringify({ root: tree.root.getAddressed().cid.toString() }),
+    JSON.stringify({ root: tree.root.getBlock().cid.toString() }),
   );
 };
 

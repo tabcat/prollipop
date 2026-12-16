@@ -30,7 +30,7 @@ const entryOf = (k: number, v: number) =>
   new DefaultEntry(numberToBytes(k), valueOf(v));
 
 const hex = (u: Uint8Array) => Buffer.from(u).toString("hex");
-const cidOf = (b: Bucket) => b.getAddressed().cid.toString();
+const cidOf = (b: Bucket) => b.getBlock().cid.toString();
 
 async function collect(
   blockstore: MemoryBlockstore,
@@ -42,7 +42,7 @@ async function collect(
     yields.push(d);
     for (const [, a] of d.buckets) {
       if (a != null) {
-        const { cid, bytes } = a.getAddressed();
+        const { cid, bytes } = a.getBlock();
         await blockstore.put(cid, bytes);
       }
     }
@@ -152,8 +152,8 @@ describe("streaming mutate", () => {
             .sort((a, b) => a - b)
             .map((k) => entryOf(k, model.get(k)!)),
         );
-        expect(hex(tree.root.getAddressed().cid.multihash.digest)).toBe(
-          hex(ref.at(-1)![0]!.getAddressed().cid.multihash.digest),
+        expect(hex(tree.root.getBlock().cid.multihash.digest)).toBe(
+          hex(ref.at(-1)![0]!.getBlock().cid.multihash.digest),
         );
       }
     });
@@ -178,7 +178,7 @@ describe("streaming mutate", () => {
       sentAtYield.push(sent);
       for (const [, a] of d.buckets) {
         if (a != null) {
-          const { cid, bytes } = a.getAddressed();
+          const { cid, bytes } = a.getBlock();
           await blockstore.put(cid, bytes);
         }
       }

@@ -73,7 +73,7 @@ export interface DecodedBucket extends Prefix {
    */
   readonly entries: Entry[];
 
-  getAddressed(): Addressed;
+  getBlock(): BucketBlock;
 }
 
 /**
@@ -83,7 +83,10 @@ export interface Bucket extends DecodedBucket {
   getContext(): BucketContext;
 }
 
-export interface Addressed {
+/**
+ * A bucket as a block: its CID and its bytes.
+ */
+export interface BucketBlock {
   /**
    * The serialized bucket.
    */

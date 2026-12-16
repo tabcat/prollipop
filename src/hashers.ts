@@ -123,7 +123,7 @@ export const treeHashersOf = (
   root: Bucket,
 ): TreeHashers => {
   const bucket = resolveHasher(
-    root.getAddressed().cid.multihash.code,
+    root.getBlock().cid.multihash.code,
     store.hashers,
   );
   const boundary = resolveHasher(root.mh, store.hashers);

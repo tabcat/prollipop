@@ -1,7 +1,7 @@
 import { BUCKET_VERSION } from "./constants.js";
 import {
-  Addressed,
   Bucket,
+  BucketBlock,
   BucketContext,
   DecodedBucket,
   Entry,
@@ -16,26 +16,26 @@ export class DefaultEntry implements Entry {
 }
 
 export class DefaultDecodedBucket implements DecodedBucket {
-  #addressed: Addressed;
+  #addressed: BucketBlock;
   readonly v = BUCKET_VERSION;
 
   constructor(
     readonly average: number,
     readonly level: number,
     readonly entries: Entry[],
-    addressed: Addressed,
+    addressed: BucketBlock,
     readonly mh: number,
   ) {
     this.#addressed = addressed;
   }
 
-  getAddressed(): Addressed {
+  getBlock(): BucketBlock {
     return this.#addressed;
   }
 }
 
 export class DefaultBucket implements Bucket {
-  #addressed: Addressed;
+  #addressed: BucketBlock;
   #context: BucketContext;
   readonly v = BUCKET_VERSION;
 
@@ -43,7 +43,7 @@ export class DefaultBucket implements Bucket {
     readonly average: number,
     readonly level: number,
     readonly entries: Entry[],
-    addressed: Addressed,
+    addressed: BucketBlock,
     context: BucketContext,
     readonly mh: number,
   ) {
@@ -51,7 +51,7 @@ export class DefaultBucket implements Bucket {
     this.#context = context;
   }
 
-  getAddressed(): Addressed {
+  getBlock(): BucketBlock {
     return this.#addressed;
   }
 

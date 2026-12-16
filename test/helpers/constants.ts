@@ -65,7 +65,7 @@ export const encodedEmptyBucket = {
 };
 export const emptyBucketBytes = encode(encodedEmptyBucket);
 export const emptyBucketDigest = sha256(emptyBucketBytes);
-export const emptyAddressed = {
+export const emptyBlock = {
   bytes: emptyBucketBytes,
   cid: CID.createV1(
     cborCode,
@@ -76,7 +76,7 @@ export const emptyBucket = new DefaultBucket(
   average,
   level,
   [],
-  emptyAddressed,
+  emptyBlock,
   { isTail: true, isHead: true },
   0x12,
 );

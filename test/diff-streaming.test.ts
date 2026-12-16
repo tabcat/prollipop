@@ -50,7 +50,7 @@ async function build(
   for await (const d of mutate(storeOf(bs), tree, [entries]))
     for (const [, a] of d.buckets)
       if (a != null) {
-        const { cid, bytes } = a.getAddressed();
+        const { cid, bytes } = a.getBlock();
         await bs.put(cid, bytes);
       }
   return tree;
@@ -84,9 +84,8 @@ describe("diff streaming", () => {
         expect(d.buckets.length).toBeLessThanOrEqual(concurrency);
         entries.push(...d.entries);
         for (const [r, a] of d.buckets) {
-          if (r != null)
-            removed.add(hex(r.getAddressed().cid.multihash.digest));
-          if (a != null) added.add(hex(a.getAddressed().cid.multihash.digest));
+          if (r != null) removed.add(hex(r.getBlock().cid.multihash.digest));
+          if (a != null) added.add(hex(a.getBlock().cid.multihash.digest));
         }
       }
 
@@ -101,7 +100,7 @@ describe("diff streaming", () => {
         new Set(
           referenceBuild(4, es)
             .flat()
-            .map((b) => hex(b.getAddressed().cid.multihash.digest)),
+            .map((b) => hex(b.getBlock().cid.multihash.digest)),
         );
       const l = digests(leftEntries);
       const r = digests(rightEntries);
@@ -143,10 +142,7 @@ describe("diff streaming", () => {
     remote.maxInFlight = 0;
     const local = new MemoryBlockstore();
     const target = createEmptyTree({ hashers: testHashers, average: 4 });
-    await local.put(
-      target.root.getAddressed().cid,
-      target.root.getAddressed().bytes,
-    );
+    await local.put(target.root.getBlock().cid, target.root.getBlock().bytes);
     for await (const cids of sync(
       storeOf(local),
       target,
@@ -161,7 +157,7 @@ describe("diff streaming", () => {
     expect(remote.maxInFlight).toBeLessThanOrEqual(2);
     expect(target.root).toBe(source.root);
     for (const b of referenceBuild(4, leftEntries).flat()) {
-      expect(await local.has(b.getAddressed().cid)).toBe(true);
+      expect(await local.has(b.getBlock().cid)).toBe(true);
     }
   });
 });

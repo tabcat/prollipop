@@ -70,8 +70,8 @@ interface Ref {
 }
 
 const rootRef = (root: Bucket): Ref => ({
-  cid: root.getAddressed().cid,
-  hex: toHex(root.getAddressed().cid.bytes),
+  cid: root.getBlock().cid,
+  hex: toHex(root.getBlock().cid.bytes),
   place: "MIN_KEY",
   maxKey: "MAX_KEY",
   context: { isTail: true, isHead: true },
@@ -135,8 +135,8 @@ const load = async (
  */
 export const sameSettings = (a: ProllyTree, b: ProllyTree): boolean =>
   a.root.average === b.root.average &&
-  a.root.getAddressed().cid.multihash.code ===
-    b.root.getAddressed().cid.multihash.code &&
+  a.root.getBlock().cid.multihash.code ===
+    b.root.getBlock().cid.multihash.code &&
   a.root.mh === b.root.mh;
 
 const samePlace = (a: Ref, b: Ref): boolean =>

@@ -208,8 +208,8 @@ describe("mutate", () => {
       for await (const d of mutate(storeOf(blockstore), tree, updates)) {
         entries.push(...d.entries);
         for (const [r, a] of d.buckets) {
-          r != null && removed.push(hex(r.getAddressed().cid.multihash.digest));
-          a != null && added.push(hex(a.getAddressed().cid.multihash.digest));
+          r != null && removed.push(hex(r.getBlock().cid.multihash.digest));
+          a != null && added.push(hex(a.getBlock().cid.multihash.digest));
         }
       }
       return { entries, removed: removed.sort(), added: added.sort() };
@@ -217,7 +217,7 @@ describe("mutate", () => {
     const digests = (levels: typeof oddTreeState) =>
       levels
         .flat()
-        .map((b) => hex(b.getAddressed().cid.multihash.digest))
+        .map((b) => hex(b.getBlock().cid.multihash.digest))
         .sort();
 
     it("returns the same tree", async () => {
@@ -236,11 +236,11 @@ describe("mutate", () => {
 
       expect(result.entries).toEqual(oddTreeEntries.map((e) => [null, e]));
       expect(result.removed).toEqual([
-        hex(emptyBucket.getAddressed().cid.multihash.digest),
+        hex(emptyBucket.getBlock().cid.multihash.digest),
       ]);
       expect(result.added).toEqual(digests(oddTreeState));
-      expect(hex(emptyTreeCopy.root.getAddressed().cid.multihash.digest)).toBe(
-        hex(oddTree.root.getAddressed().cid.multihash.digest),
+      expect(hex(emptyTreeCopy.root.getBlock().cid.multihash.digest)).toBe(
+        hex(oddTree.root.getBlock().cid.multihash.digest),
       );
     });
 
@@ -251,7 +251,7 @@ describe("mutate", () => {
       expect(result.entries).toEqual(oddTreeEntries.map((e) => [e, null]));
       expect(result.removed).toEqual(digests(oddTreeState));
       expect(result.added).toEqual([
-        hex(emptyBucket.getAddressed().cid.multihash.digest),
+        hex(emptyBucket.getBlock().cid.multihash.digest),
       ]);
       expect(oddTreeCopy.root).to.deep.equal(emptyTree.root);
     });

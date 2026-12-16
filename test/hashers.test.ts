@@ -157,29 +157,12 @@ describe("per-tree hashers", () => {
     ).rejects.toThrow(RangeError);
   });
 
-  it("rejects a hasher code that is not a uint32", () => {
+  it("a bucket store rejects a hasher code that is not a uint32", () => {
     for (const code of [-1, 1.5, 2 ** 40]) {
       const bad = { code: code, encode: nobleSha512 };
-      expect(() =>
-        createEmptyTree({ hashers: { address: bad, boundary: sha256 } }),
-      ).toThrow(RangeError);
-      expect(() =>
-        createEmptyTree({ hashers: { address: sha256, boundary: bad } }),
-      ).toThrow(RangeError);
-    }
-  });
-
-  it("createEmptyTree requires an address hasher", () => {
-    const create = createEmptyTree as (options?: object) => ProllyTree;
-    for (const options of [
-      undefined,
-      {},
-      { hashers: {} },
-      { hashers: { boundary: sha256 } },
-      // a bare hasher is not the hashers object
-      { hashers: sha256 },
-    ]) {
-      expect(() => create(options)).toThrow("hashers.address is required");
+      expect(() => storeOf(new MemoryBlockstore(), [sha256, bad])).toThrow(
+        RangeError,
+      );
     }
   });
 
@@ -227,13 +210,6 @@ describe("per-tree hashers", () => {
       ...sha256,
       encode: async (b: Uint8Array) => sha256.encode(b),
     } as unknown as Hasher;
-    expect(() => createEmptyTree({ hashers: { address: async } })).toThrow(
-      "encode must return a Uint8Array",
-    );
-    expect(() =>
-      createEmptyTree({ hashers: { address: sha256, boundary: async } }),
-    ).toThrow(TypeError);
-
     const a = new MemoryBlockstore();
     const tree = createEmptyTree({ hashers: testHashers });
     const { cid, bytes } = tree.root.getBlock();
@@ -299,14 +275,17 @@ describe("per-tree hashers", () => {
     expect(pkg.dependencies).not.toHaveProperty("@noble/hashes");
   });
 
-  it("rejects a boundary hasher shorter than 4 bytes", () => {
-    expect(() =>
-      createEmptyTree({
-        hashers: {
-          address: sha256,
-          boundary: { code: 0x99, encode: () => new Uint8Array(3) },
-        },
-      }),
-    ).toThrow(RangeError);
+  it("mutate rejects a boundary hasher shorter than 4 bytes", async () => {
+    const short = { code: 0x99, encode: () => new Uint8Array(3) };
+    const tree = createEmptyTree({
+      hashers: { address: sha256, boundary: short },
+    });
+    await expect(
+      drain(
+        mutate(storeOf(new MemoryBlockstore(), [sha256, short]), tree, [
+          [entryOf(1)],
+        ]),
+      ),
+    ).rejects.toThrow(RangeError);
   });
 });

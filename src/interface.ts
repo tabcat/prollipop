@@ -129,7 +129,7 @@ export interface Hasher {
  * The hash functions a tree is created with. Every bucket of a tree uses the
  * same ones.
  */
-export interface HasherOptions {
+export interface TreeHasherOptions {
   /**
    * Hashes bucket bytes into the multihash of the bucket's CID: the hasher
    * of the tree's addresses.
@@ -145,7 +145,7 @@ export interface HasherOptions {
 /**
  * A tree's hashers, with the boundary hasher resolved.
  */
-export interface TreeHashers extends HasherOptions {
+export interface TreeHashers extends TreeHasherOptions {
   readonly boundary: Hasher;
 }
 

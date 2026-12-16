@@ -24,7 +24,7 @@ import {
   BucketStore,
   Entry,
   Hasher,
-  Hashers,
+  HasherOptions,
   KeyLike,
   KeyRange,
   ProllyTree,
@@ -51,8 +51,8 @@ export type {
   BucketStore,
   DecodedBucket,
   Hasher,
+  HasherOptions,
   HasherResolver,
-  Hashers,
   TreeHashers,
 } from "./interface.js";
 export type { Update } from "./mutate.js";
@@ -70,7 +70,7 @@ export interface CreateTreeOptions {
    * The tree's hashers: `bucket` hashes bucket bytes into their CIDs, and
    * `boundary` (by default the same hasher) hashes keys for the closing rule.
    */
-  hashers: Hashers;
+  hashers: HasherOptions;
 }
 
 /**
@@ -89,7 +89,7 @@ export interface CreateTreeOptions {
  * @returns
  */
 export function createEmptyTree(options: CreateTreeOptions): ProllyTree {
-  const given = options?.hashers as Partial<Hashers> | undefined;
+  const given = options?.hashers as Partial<HasherOptions> | undefined;
   const bucket = given?.bucket;
   if (bucket == null) {
     throw new TypeError("hashers.bucket is required.");

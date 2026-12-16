@@ -32,7 +32,7 @@ import { storeOf } from "./helpers/store.js";
 import { numberToBytes, valueOf } from "./helpers/utils.js";
 
 const sha512: Hasher = { code: 0x13, encode: nobleSha512 };
-const sha512Bucket = { bucket: sha512, boundary: sha256 };
+const sha512Bucket = { address: sha512, boundary: sha256 };
 /** Every hasher the trees here use; stores decode with these. */
 const all: Hasher[] = [sha256, sha512];
 
@@ -122,7 +122,7 @@ describe("per-tree hashers", () => {
     expect(gets).toBe(0);
   });
 
-  it("rejects diffing trees with different bucket hashers", async () => {
+  it("rejects diffing trees with different address hashers", async () => {
     const a = new MemoryBlockstore();
     const left = createEmptyTree({ hashers: testHashers, average: 8 });
     const right = createEmptyTree({ hashers: sha512Bucket, average: 8 });
@@ -144,7 +144,7 @@ describe("per-tree hashers", () => {
     const a = new MemoryBlockstore();
     const full = { code: 0x99, encode: nobleSha512 };
     const tree = createEmptyTree({
-      hashers: { bucket: sha256, boundary: full },
+      hashers: { address: sha256, boundary: full },
       average: 8,
     });
     await build(a, tree, [sha256, full]);
@@ -161,15 +161,15 @@ describe("per-tree hashers", () => {
     for (const code of [-1, 1.5, 2 ** 40]) {
       const bad = { code: code, encode: nobleSha512 };
       expect(() =>
-        createEmptyTree({ hashers: { bucket: bad, boundary: sha256 } }),
+        createEmptyTree({ hashers: { address: bad, boundary: sha256 } }),
       ).toThrow(RangeError);
       expect(() =>
-        createEmptyTree({ hashers: { bucket: sha256, boundary: bad } }),
+        createEmptyTree({ hashers: { address: sha256, boundary: bad } }),
       ).toThrow(RangeError);
     }
   });
 
-  it("createEmptyTree requires a bucket hasher", () => {
+  it("createEmptyTree requires an address hasher", () => {
     const create = createEmptyTree as (options?: object) => ProllyTree;
     for (const options of [
       undefined,
@@ -179,12 +179,12 @@ describe("per-tree hashers", () => {
       // a bare hasher is not the hashers object
       { hashers: sha256 },
     ]) {
-      expect(() => create(options)).toThrow("hashers.bucket is required");
+      expect(() => create(options)).toThrow("hashers.address is required");
     }
   });
 
-  it("the boundary hasher defaults to the bucket hasher", () => {
-    const tree = createEmptyTree({ hashers: { bucket: sha256 } });
+  it("the boundary hasher defaults to the address hasher", () => {
+    const tree = createEmptyTree({ hashers: { address: sha256 } });
     expect(tree.root.mh).toBe(sha256.code);
     expect(tree).toEqual(createEmptyTree({ hashers: testHashers }));
   });
@@ -203,10 +203,10 @@ describe("per-tree hashers", () => {
       encode: (b) => nobleSha256(b),
     }) as SyncMultihashHasher<0x12>;
     const a = new MemoryBlockstore();
-    const tree = createEmptyTree({ hashers: { bucket: hasher }, average: 8 });
+    const tree = createEmptyTree({ hashers: { address: hasher }, average: 8 });
     await build(a, tree);
     const reference = createEmptyTree({
-      hashers: { bucket: sha256 },
+      hashers: { address: sha256 },
       average: 8,
     });
     await build(new MemoryBlockstore(), reference);
@@ -227,11 +227,11 @@ describe("per-tree hashers", () => {
       ...sha256,
       encode: async (b: Uint8Array) => sha256.encode(b),
     } as unknown as Hasher;
-    expect(() => createEmptyTree({ hashers: { bucket: async } })).toThrow(
+    expect(() => createEmptyTree({ hashers: { address: async } })).toThrow(
       "encode must return a Uint8Array",
     );
     expect(() =>
-      createEmptyTree({ hashers: { bucket: sha256, boundary: async } }),
+      createEmptyTree({ hashers: { address: sha256, boundary: async } }),
     ).toThrow(TypeError);
 
     const a = new MemoryBlockstore();
@@ -246,7 +246,7 @@ describe("per-tree hashers", () => {
   it("reads trust the blockstore: bucket bytes are not hashed, keys are", async () => {
     const a = new MemoryBlockstore();
     const tree = createEmptyTree({
-      hashers: { bucket: sha256, boundary: sha512 },
+      hashers: { address: sha256, boundary: sha512 },
       average: 8,
     });
     await build(a, tree);
@@ -303,7 +303,7 @@ describe("per-tree hashers", () => {
     expect(() =>
       createEmptyTree({
         hashers: {
-          bucket: sha256,
+          address: sha256,
           boundary: { code: 0x99, encode: () => new Uint8Array(3) },
         },
       }),

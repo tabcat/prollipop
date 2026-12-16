@@ -77,7 +77,7 @@ export const bucketCid = (bytes: Uint8Array, hasher: Hasher): CID =>
 export const treeResolver =
   (hashers: TreeHashers): HasherResolver =>
   (code: number): Hasher => {
-    if (code === hashers.bucket.code) return hashers.bucket;
+    if (code === hashers.address.code) return hashers.address;
     if (code === hashers.boundary.code) return hashers.boundary;
     throw noHasher(code);
   };
@@ -122,11 +122,11 @@ export const treeHashersOf = (
   store: { readonly hashers: readonly Hasher[] },
   root: Bucket,
 ): TreeHashers => {
-  const bucket = resolveHasher(
+  const address = resolveHasher(
     root.getBlock().cid.multihash.code,
     store.hashers,
   );
   const boundary = resolveHasher(root.mh, store.hashers);
   checkBoundaryHasher(boundary);
-  return { bucket, boundary };
+  return { address, boundary };
 };

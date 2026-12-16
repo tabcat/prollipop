@@ -7,7 +7,7 @@ import type { Hasher, TreeHashers } from "../../src/interface.js";
  */
 export const sha256: Hasher = { code: 0x12, encode: nobleSha256 };
 
-export const testHashers: TreeHashers = { bucket: sha256, boundary: sha256 };
+export const testHashers: TreeHashers = { address: sha256, boundary: sha256 };
 
 /**
  * The hashers {@link loadTree} needs for trees built with {@link testHashers}.

@@ -1,6 +1,6 @@
 /**
  * The 5.0.0 bucket format: { v: 1, mh, level, average, entries }, with the
- * boundary hash read from `mh` and the bucket hash from the CID.
+ * boundary hash read from `mh` and the address hash from the CID.
  */
 
 import { decode, encode } from "@ipld/dag-cbor";
@@ -140,7 +140,7 @@ describe("bucket format", () => {
   it("names the root when its boundary hasher is missing", async () => {
     const blockstore = new MemoryBlockstore();
     const tree = createEmptyTree({
-      hashers: { bucket: sha256, boundary: sha512 },
+      hashers: { address: sha256, boundary: sha512 },
       average: 4,
     });
     await build(blockstore, tree, 50);
@@ -197,7 +197,7 @@ describe("bucket format", () => {
     await a.open();
     await b.open();
     try {
-      const options = { average: 8, hashers: { bucket: sha512 } };
+      const options = { average: 8, hashers: { address: sha512 } };
       const source = createEmptyTree(options);
       await build(a, source, 3_000);
       expect(source.root.mh).toBe(0x13);
@@ -231,7 +231,7 @@ describe("bucket format", () => {
     const blockstore = new MemoryBlockstore();
     const left = createEmptyTree({ hashers: testHashers, average: 8 });
     const right = createEmptyTree({
-      hashers: { bucket: sha256, boundary: sha512 },
+      hashers: { address: sha256, boundary: sha512 },
       average: 8,
     });
     await build(blockstore, left, 100);

@@ -15,7 +15,7 @@ import type { Update } from "../../src/mutate.js";
 
 export const sha256Hasher: Hasher = { code: 0x12, encode: sha256 };
 export const hashers: TreeHashers = {
-  bucket: sha256Hasher,
+  address: sha256Hasher,
   boundary: sha256Hasher,
 };
 export const hasherList: Hasher[] = [sha256Hasher];

@@ -131,12 +131,13 @@ export interface Hasher {
  */
 export interface HasherOptions {
   /**
-   * Hashes bucket bytes into the multihash of the bucket's CID.
+   * Hashes bucket bytes into the multihash of the bucket's CID: the hasher
+   * of the tree's addresses.
    */
-  readonly bucket: Hasher;
+  readonly address: Hasher;
   /**
    * Hashes `[level, ...key]` for the closing rule's boundary check. Must
-   * yield at least 4 bytes. Defaults to `bucket`.
+   * yield at least 4 bytes. Defaults to `address`.
    */
   readonly boundary?: Hasher | undefined;
 }
@@ -173,7 +174,7 @@ export type Blockfetcher = Pick<Blockstore, "get">;
 export interface BucketStore {
   /**
    * The hashers the store decodes with. A tree can be read through the store
-   * only if both of its hashers (its bucket hash and its boundary hash) are
+   * only if both of its hashers (its address hash and its boundary hash) are
    * here; hashers match by multihash code.
    */
   readonly hashers: readonly Hasher[];

@@ -74,7 +74,7 @@ const digestLength = (hasher: Hasher): number => {
 
 /**
  * Throws unless every value of a non-leaf bucket is a link to a bucket of
- * the same tree: CIDv1, dag-cbor, the tree's bucket hash and its digest
+ * the same tree: CIDv1, dag-cbor, the tree's address hash and its digest
  * length. Leaf values may be any CID.
  */
 export const validateLinks = (
@@ -92,7 +92,7 @@ export const validateLinks = (
       val.multihash.digest.length !== length
     ) {
       throw new TypeError(
-        `child link ${val} is not a dag-cbor CIDv1 with the tree's bucket hash.`,
+        `child link ${val} is not a dag-cbor CIDv1 with the tree's address hash.`,
       );
     }
   }
@@ -311,7 +311,7 @@ export function encodeBucket(
     createIsBoundary(hashers.boundary, average, level),
     expected?.range,
   );
-  validateLinks(entries, level, hashers.bucket);
+  validateLinks(entries, level, hashers.address);
 
   const encodedBucket: EncodedBucket = {
     v: BUCKET_VERSION,
@@ -327,7 +327,7 @@ export function encodeBucket(
 
   const bytes = encode(encodedBucket);
 
-  return { bytes, cid: bucketCid(bytes, hashers.bucket) };
+  return { bytes, cid: bucketCid(bytes, hashers.address) };
 }
 
 /**
@@ -409,7 +409,7 @@ export function decodeBucketBytes(
     bucketHasher = resolve(cid.multihash.code);
   } catch (e) {
     throw new TypeError(
-      `${(e as Error).message} (the bucket hash of bucket ${name()}).`,
+      `${(e as Error).message} (the address hash of bucket ${name()}).`,
       { cause: e },
     );
   }
@@ -510,9 +510,9 @@ export function placeBucket(
   const addressed = decoded.getBlock();
   const name = (): string => addressed.cid.toString();
 
-  if (addressed.cid.multihash.code !== hashers.bucket.code) {
+  if (addressed.cid.multihash.code !== hashers.address.code) {
     throw new TypeError(
-      `bucket ${name()} is not a dag-cbor CIDv1 with the tree's bucket hash.`,
+      `bucket ${name()} is not a dag-cbor CIDv1 with the tree's address hash.`,
     );
   }
 

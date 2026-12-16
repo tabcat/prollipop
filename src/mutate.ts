@@ -312,7 +312,7 @@ const madeBucket = (
     average,
     level,
     entries,
-    { bytes, cid: bucketCid(bytes, hashers.bucket) },
+    { bytes, cid: bucketCid(bytes, hashers.address) },
     context,
     mh,
   );
@@ -407,7 +407,7 @@ const virtualBucket = (
     average,
     level,
     entries,
-    { bytes, cid: bucketCid(bytes, hashers.bucket) },
+    { bytes, cid: bucketCid(bytes, hashers.address) },
     { isTail: true, isHead: true },
     mh,
   );

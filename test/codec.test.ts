@@ -534,16 +534,16 @@ describe("codec", () => {
       const context = { isTail: false, isHead: true };
       expect(() =>
         placeBucket(decoded, context, {
-          bucket: testHashers.bucket,
+          address: testHashers.address,
           boundary: sha512Hasher,
         }),
       ).toThrow("boundary hash mismatch");
       expect(() =>
         placeBucket(decoded, context, {
-          bucket: sha512Hasher,
+          address: sha512Hasher,
           boundary: testHashers.boundary,
         }),
-      ).toThrow("with the tree's bucket hash");
+      ).toThrow("with the tree's address hash");
     });
 
     // cbor helpers for hand-built, non-canonical encodings

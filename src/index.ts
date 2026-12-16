@@ -61,7 +61,7 @@ export interface CreateTreeOptions {
    */
   average?: number | undefined;
   /**
-   * The tree's hashers: `bucket` hashes bucket bytes into their CIDs, and
+   * The tree's hashers: `address` hashes bucket bytes into their CIDs, and
    * `boundary` (by default the same hasher) hashes keys for the closing rule.
    */
   hashers: HasherOptions;
@@ -76,7 +76,7 @@ export interface CreateTreeOptions {
  * import { sha256 } from "@noble/hashes/sha2.js";
  *
  * const hasher = { code: 0x12, encode: sha256 };
- * const tree = createEmptyTree({ hashers: { bucket: hasher } });
+ * const tree = createEmptyTree({ hashers: { address: hasher } });
  * ```
  *
  * @param options - the tree's hashers and average
@@ -84,14 +84,14 @@ export interface CreateTreeOptions {
  */
 export function createEmptyTree(options: CreateTreeOptions): ProllyTree {
   const given = options?.hashers as Partial<HasherOptions> | undefined;
-  const bucket = given?.bucket;
-  if (bucket == null) {
-    throw new TypeError("hashers.bucket is required.");
+  const address = given?.address;
+  if (address == null) {
+    throw new TypeError("hashers.address is required.");
   }
-  const boundary = given?.boundary ?? bucket;
-  validateHasher(bucket);
+  const boundary = given?.boundary ?? address;
+  validateHasher(address);
   validateBoundaryHasher(boundary);
-  const hashers: TreeHashers = { bucket, boundary };
+  const hashers: TreeHashers = { address, boundary };
   return new DefaultProllyTree(
     createEmptyBucket(options.average ?? DEFAULT_AVERAGE, hashers),
   );
@@ -105,7 +105,7 @@ export function createEmptyTree(options: CreateTreeOptions): ProllyTree {
  * trust their blockstore's blocks to have been verified before they were
  * written. Every loaded bucket is checked against its place in the tree.
  *
- * The tree's hashers come from the store: its bucket hash by the root CID's
+ * The tree's hashers come from the store: its address hash by the root CID's
  * multihash code, and its boundary hash by the root bucket's `mh`.
  *
  * @param store

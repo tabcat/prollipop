@@ -13,7 +13,7 @@ import { fetchBucket, storeOptions } from "./utils.js";
  */
 export interface BucketStoreOptions {
   /**
-   * The hashers buckets are decoded with: every bucket hash and boundary hash
+   * The hashers buckets are decoded with: every address hash and boundary hash
    * of the trees read through the store.
    */
   hashers: readonly Hasher[];

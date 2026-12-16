@@ -37,7 +37,7 @@ bucket bytes are canonical, and diffs are exact.
 
 Requires blockstores implementing interface-blockstore v7 (Helia 7+, blockstore-level 4+, blockstore-core 7+). Trees written by 4.0.0 do not load; rebuild them from their entries. Values are CIDs (use identity CIDs for small inline values), and every link in a bucket is a dag-cbor CID link, so IPLD tools see the whole tree.
 
-prollipop ships no hash implementation. A `Hasher` is a multihash `code` and a synchronous `encode` that returns the raw digest, the same fields as multiformats' `SyncMultihashHasher`. A tree has two: `bucket` hashes bucket bytes into their CIDs, and `boundary` hashes keys for the closing rule and defaults to `bucket`. A new tree is given them; a bucket store is given every hasher it should decode with, and a loaded tree takes its hashers from the store. For example sha2-256 from `@noble/hashes`:
+prollipop ships no hash implementation. A `Hasher` is a multihash `code` and a synchronous `encode` that returns the raw digest, the same fields as multiformats' `SyncMultihashHasher`. A tree has two: `address` hashes bucket bytes into their CIDs, and `boundary` hashes keys for the closing rule and defaults to `address`. A new tree is given them; a bucket store is given every hasher it should decode with, and a loaded tree takes its hashers from the store. For example sha2-256 from `@noble/hashes`:
 
 ```ts
 import { sha256 } from "@noble/hashes/sha2.js";
@@ -45,7 +45,7 @@ import { createBucketStore, createEmptyTree, loadTree } from "prollipop";
 
 const hasher = { code: 0x12, encode: sha256 };
 const store = createBucketStore(blockstore, { hashers: [hasher] });
-const tree = createEmptyTree({ hashers: { bucket: hasher } });
+const tree = createEmptyTree({ hashers: { address: hasher } });
 // later
 const loaded = await loadTree(store, root);
 ```

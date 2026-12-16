@@ -8,7 +8,7 @@
  * Buckets are sorted by:
  * 1. level (depth in the tree)
  * 2. boundary (key)
- * 3. digest (bucket hash)
+ * 3. digest (address hash)
  */
 
 import { compare as compareBytes } from "uint8arrays";

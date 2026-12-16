@@ -159,7 +159,7 @@ export async function loadRootBucket(
   options?.signal?.throwIfAborted();
   const decoded = await store.get(cid, options);
   const hashers: TreeHashers = {
-    bucket: resolveHasher(cid.multihash.code, store.hashers),
+    address: resolveHasher(cid.multihash.code, store.hashers),
     boundary: resolveHasher(decoded.mh, store.hashers),
   };
   return placeBucket(decoded, { isTail: true, isHead: true }, hashers);

@@ -2,7 +2,7 @@ import { BUCKET_VERSION } from "./constants.js";
 import {
   Addressed,
   Bucket,
-  Context,
+  BucketContext,
   DecodedBucket,
   Entry,
   ProllyTree,
@@ -36,7 +36,7 @@ export class DefaultDecodedBucket implements DecodedBucket {
 
 export class DefaultBucket implements Bucket {
   #addressed: Addressed;
-  #context: Context;
+  #context: BucketContext;
   readonly v = BUCKET_VERSION;
 
   constructor(
@@ -44,7 +44,7 @@ export class DefaultBucket implements Bucket {
     readonly level: number,
     readonly entries: Entry[],
     addressed: Addressed,
-    context: Context,
+    context: BucketContext,
     readonly mh: number,
   ) {
     this.#addressed = addressed;
@@ -55,7 +55,7 @@ export class DefaultBucket implements Bucket {
     return this.#addressed;
   }
 
-  getContext(): Context {
+  getContext(): BucketContext {
     return this.#context;
   }
 }

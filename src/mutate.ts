@@ -48,9 +48,9 @@ import {
   AbortOptions,
   AwaitIterable,
   Bucket,
+  BucketContext,
   BucketStore,
   ComparableKey,
-  Context,
   Entry,
   Key,
   ProllyTree,
@@ -296,7 +296,7 @@ const madeBucket = (
   average: number,
   level: number,
   entries: Entry[],
-  context: Context,
+  context: BucketContext,
   hashers: TreeHashers,
 ): Bucket => {
   const mh = hashers.boundary.code;

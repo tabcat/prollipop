@@ -80,7 +80,7 @@ export interface DecodedBucket extends Prefix {
  * A bucket in its place in a tree.
  */
 export interface Bucket extends DecodedBucket {
-  getContext(): Context;
+  getContext(): BucketContext;
 }
 
 export interface Addressed {
@@ -95,7 +95,7 @@ export interface Addressed {
   readonly cid: CID;
 }
 
-export interface Context {
+export interface BucketContext {
   /**
    * Whether the bucket is the first bucket on its level.
    */

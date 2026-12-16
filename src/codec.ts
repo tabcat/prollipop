@@ -28,7 +28,7 @@ import { DefaultBucket, DefaultDecodedBucket, DefaultEntry } from "./impls.js";
 import type {
   Addressed,
   Bucket,
-  Context,
+  BucketContext,
   DecodedBucket,
   Entry,
   Hasher,
@@ -286,7 +286,7 @@ export function encodeBucket(
   average: number,
   level: number,
   entries: Entry[],
-  context: Context,
+  context: BucketContext,
   hashers: TreeHashers,
   expected?: Expected,
 ): Addressed {
@@ -503,7 +503,7 @@ export function decodeBucketBytes(
  */
 export function placeBucket(
   decoded: DecodedBucket,
-  context: Context,
+  context: BucketContext,
   hashers: TreeHashers,
   expected?: Expected,
 ): Bucket {
@@ -588,7 +588,7 @@ export function placeBucket(
  */
 export function decodeBucket(
   addressed: Addressed,
-  context: Context,
+  context: BucketContext,
   hashers: TreeHashers,
   expected?: Expected,
 ): Bucket {

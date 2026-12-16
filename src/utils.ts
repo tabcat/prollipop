@@ -8,9 +8,9 @@ import {
   AbortOptions,
   Blockfetcher,
   Bucket,
+  BucketContext,
   BucketStore,
   ComparableKey,
-  Context,
   Entry,
   KeyLike,
   KeyRange,
@@ -64,7 +64,7 @@ export const createBucket = (
   average: number,
   level: number,
   entries: Entry[],
-  context: Context,
+  context: BucketContext,
   hashers: TreeHashers,
   expected?: Expected,
 ): Bucket => {
@@ -91,7 +91,7 @@ export const createEmptyBucket = (
   hashers: TreeHashers,
 ): Bucket => {
   const entries: Entry[] = [];
-  const context: Context = { isTail: true, isHead: true };
+  const context: BucketContext = { isTail: true, isHead: true };
   return createBucket(average, 0, entries, context, hashers);
 };
 
@@ -133,7 +133,7 @@ async function readBlock(
 export async function loadBucket(
   fetcher: Pick<BucketStore, "get" | "hashers">,
   cid: CID,
-  context: Context,
+  context: BucketContext,
   hashers: TreeHashers,
   expected?: Expected,
   options?: AbortOptions,

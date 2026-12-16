@@ -26,8 +26,8 @@ import { treeHashersOf } from "./hashers.js";
 import {
   AbortOptions,
   Bucket,
+  BucketContext,
   BucketStore,
-  Context,
   Entry,
   ProllyTree,
   TreeHashers,
@@ -63,7 +63,7 @@ interface Ref {
   hex: string;
   place: PlacedBucket["rangeMin"];
   maxKey: Entry["key"] | "MAX_KEY";
-  context: Context;
+  context: BucketContext;
   average: number;
   level: number;
   bucket?: Bucket;
@@ -87,7 +87,7 @@ const rootRef = (root: Bucket): Ref => ({
 const childRefs = (
   bucket: Bucket,
   rangeMin: Ref["place"],
-  { isTail, isHead }: Context = bucket.getContext(),
+  { isTail, isHead }: BucketContext = bucket.getContext(),
 ): Ref[] => {
   const entries = bucket.entries;
 

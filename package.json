@@ -1,6 +1,6 @@
 {
   "name": "prollipop",
-  "version": "5.0.0",
+  "version": "4.0.0",
   "description": "A modded Prolly-tree implementation in Typescript",
   "type": "module",
   "packageManager": "pnpm@9.15.9",

@@ -106,7 +106,7 @@ export function createEmptyTree(options: CreateTreeOptions): ProllyTree {
  * @returns
  */
 export async function loadTree(
-  store: Pick<BucketStore, "get" | "hashers">,
+  store: Pick<BucketStore, "get">,
   root: CID,
   options?: AbortOptions,
 ): Promise<ProllyTree> {
@@ -136,7 +136,7 @@ export function cloneTree(tree: ProllyTree): ProllyTree {
  * @returns Associated Entry if found, otherwise returns a key.
  */
 export async function* search(
-  store: Pick<BucketStore, "get" | "hashers">,
+  store: Pick<BucketStore, "get">,
   tree: ProllyTree,
   keys: AwaitIterable<KeyLike[]>,
   options?: AbortOptions,
@@ -199,7 +199,7 @@ export async function* search(
  * @param range - start (inclusive) and end (exclusive) of key range to read.
  */
 export async function* range(
-  store: Pick<BucketStore, "get" | "hashers">,
+  store: Pick<BucketStore, "get">,
   tree: ProllyTree,
   range: KeyRange,
   options?: AbortOptions,
@@ -252,7 +252,7 @@ export async function* merge(
   store: Pick<BucketStore, "get" | "hashers">,
   target: ProllyTree,
   source: ProllyTree,
-  remoteStore?: Pick<BucketStore, "get" | "hashers">,
+  remoteStore?: Pick<BucketStore, "get">,
   choose?: (a: Entry, b: Entry) => Entry,
   options?: DiffOptions,
 ): AsyncIterable<ProllyTreeDiff> {
@@ -311,7 +311,7 @@ export async function* sync(
   store: BucketStore,
   target: ProllyTree,
   source: ProllyTree,
-  remoteStore?: Pick<BucketStore, "get" | "hashers">,
+  remoteStore?: Pick<BucketStore, "get">,
   options?: DiffOptions,
 ): AsyncIterable<CID[]> {
   remoteStore = remoteStore ?? store;

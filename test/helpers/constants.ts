@@ -4,8 +4,10 @@ import { MemoryBlockstore } from "blockstore-core/memory";
 import { CID } from "multiformats";
 import { create as createMultihashDigest } from "multiformats/hashes/digest";
 import * as sha2 from "multiformats/hashes/sha2";
+import { createIsBoundary, lastCloses } from "../../src/boundary.js";
 import { EncodedEntry } from "../../src/codec.js";
 import { DefaultBucket, DefaultProllyTree } from "../../src/impls.js";
+import { sha256 as testSha256 } from "./hashers.js";
 import { createEncodedEntry, createEntry, createKey } from "./utils.js";
 
 export const blockstore = new MemoryBlockstore();
@@ -50,6 +52,7 @@ export const bucket = new DefaultBucket(
   addressed,
   { isTail: true, isHead: true },
   0x12,
+  lastCloses(createIsBoundary(testSha256, average, level), entries),
 );
 export const context = {
   isTail: true,
@@ -79,6 +82,7 @@ export const emptyBucket = new DefaultBucket(
   emptyBlock,
   { isTail: true, isHead: true },
   0x12,
+  false,
 );
 export const emptyContext = context;
 

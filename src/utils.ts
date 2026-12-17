@@ -1,8 +1,8 @@
 import { CID } from "multiformats/cid";
 import { concat } from "uint8arrays";
+import { createIsBoundary, lastCloses } from "./boundary.js";
 import { encodeBucket, Expected, placeBucket } from "./codec.js";
 import { compareKeys } from "./compare.js";
-import { resolveHasher } from "./hashers.js";
 import { DefaultBucket, DefaultEntry } from "./impls.js";
 import {
   AbortOptions,
@@ -15,6 +15,7 @@ import {
   KeyLike,
   KeyRange,
   Prefix,
+  TreeCodes,
   TreeHashers,
 } from "./interface.js";
 
@@ -83,6 +84,7 @@ export const createBucket = (
     addressed,
     context,
     hashers.boundary.code,
+    lastCloses(createIsBoundary(hashers.boundary, average, level), entries),
   );
 };
 
@@ -126,15 +128,15 @@ async function readBlock(
  * @param fetcher
  * @param cid
  * @param context
- * @param hashers - the tree's hashers
+ * @param hashers - the tree's hasher codes
  * @param expected
  * @param options - an abort signal, passed to the fetcher
  */
 export async function loadBucket(
-  fetcher: Pick<BucketStore, "get" | "hashers">,
+  fetcher: Pick<BucketStore, "get">,
   cid: CID,
   context: BucketContext,
-  hashers: TreeHashers,
+  hashers: TreeCodes,
   expected?: Expected,
   options?: AbortOptions,
 ): Promise<Bucket> {
@@ -144,26 +146,35 @@ export async function loadBucket(
 }
 
 /**
- * Fetches and checks a tree's root bucket. The tree's hashers are the
- * store's hashers for the CID's multihash code and the bucket's `mh`.
+ * Fetches and checks a tree's root bucket. The tree's hasher codes are the
+ * CID's multihash code and the bucket's `mh`.
  *
  * @param store
  * @param cid - the root bucket's CID
  * @param options - an abort signal, passed to the store
  */
 export async function loadRootBucket(
-  store: Pick<BucketStore, "get" | "hashers">,
+  store: Pick<BucketStore, "get">,
   cid: CID,
   options?: AbortOptions,
 ): Promise<Bucket> {
   options?.signal?.throwIfAborted();
   const decoded = await store.get(cid, options);
-  const hashers: TreeHashers = {
-    address: resolveHasher(cid.multihash.code, store.hashers),
-    boundary: resolveHasher(decoded.mh, store.hashers),
-  };
-  return placeBucket(decoded, { isTail: true, isHead: true }, hashers);
+  return placeBucket(
+    decoded,
+    { isTail: true, isHead: true },
+    { address: cid.multihash, boundary: { code: decoded.mh } },
+  );
 }
+
+/**
+ * The hasher codes of the tree `root` belongs to: its CID's multihash code
+ * and its `mh`.
+ */
+export const treeCodesOf = (root: Bucket): TreeCodes => ({
+  address: root.getBlock().cid.multihash,
+  boundary: { code: root.mh },
+});
 
 /**
  * Reads a bucket's bytes, naming the bucket when the read fails.
@@ -209,14 +220,14 @@ export interface PlacedBucket {
  *
  * @param fetcher
  * @param placed - the parent bucket and its rangeMin
- * @param hashers - the tree's hashers
+ * @param hashers - the tree's hasher codes
  * @param options - an abort signal, passed to every read
  * @returns
  */
 export async function loadChildren(
-  fetcher: Pick<BucketStore, "get" | "hashers">,
+  fetcher: Pick<BucketStore, "get">,
   { bucket, rangeMin }: PlacedBucket,
-  hashers: TreeHashers,
+  hashers: TreeCodes,
   options?: AbortOptions,
 ): Promise<PlacedBucket[]> {
   const { isTail, isHead } = bucket.getContext();

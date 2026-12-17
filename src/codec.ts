@@ -34,6 +34,7 @@ import type {
   Hasher,
   KeyRange,
   Prefix,
+  TreeCodes,
   TreeHashers,
 } from "./interface.js";
 
@@ -128,14 +129,16 @@ export const isBucket = (b: any): b is EncodedBucket =>
  * @param isHead
  * @param isBoundary
  * @param range
+ * @returns whether the last entry closes the bucket (false when empty)
  */
 export const validateEntries = (
   entries: Entry[],
   isHead: boolean,
   isBoundary: IsBoundary,
   range?: KeyRange,
-): void => {
+): boolean => {
   let previousIsBoundary = true;
+  let closed = false;
 
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i]!;
@@ -145,6 +148,7 @@ export const validateEntries = (
 
     if (next == null) {
       // entry is last entry of bucket
+      closed = entryCloses;
 
       if (!isHead && !entryCloses) {
         throw new TypeError(
@@ -171,6 +175,8 @@ export const validateEntries = (
 
     previousIsBoundary = entryIsBoundary;
   }
+
+  return closed;
 };
 
 /**
@@ -253,18 +259,19 @@ export function decodeEntries(
   isBoundary: IsBoundary,
   range?: KeyRange,
 ): Entry[] {
-  const entries = encodedEntries.map((encodedEntry) => {
+  const entries = toEntries(encodedEntries);
+  validateEntries(entries, isHead, isBoundary, range);
+  return entries;
+}
+
+const toEntries = (encodedEntries: EncodedEntry[]): Entry[] =>
+  encodedEntries.map((encodedEntry) => {
     if (!isEncodedEntry(encodedEntry)) {
       throw new TypeError("invalid encoded entry.");
     }
 
     return new DefaultEntry(...encodedEntry);
   });
-
-  validateEntries(entries, isHead, isBoundary, range);
-
-  return entries;
-}
 
 export interface Expected {
   prefix?: Prefix;
@@ -463,11 +470,13 @@ export function decodeBucketBytes(
   }
 
   let entries: Entry[];
+  let isClosed: boolean;
   try {
     // checked as a head: whether the last entry must close depends on the
-    // bucket's place, which placeBucket checks
-    entries = decodeEntries(
-      decoded.entries,
+    // bucket's place, which placeBucket checks against isClosed
+    entries = toEntries(decoded.entries);
+    isClosed = validateEntries(
+      entries,
       true,
       createIsBoundary(boundaryHasher, decoded.average, decoded.level),
     );
@@ -486,6 +495,7 @@ export function decodeBucketBytes(
     entries,
     addressed,
     decoded.mh,
+    isClosed,
   );
 }
 
@@ -497,14 +507,14 @@ export function decodeBucketBytes(
  *
  * @param decoded - from {@link decodeBucketBytes}
  * @param context
- * @param hashers - the tree's hashers
+ * @param hashers - the tree's hashers, or just their codes
  * @param expected
  * @returns
  */
 export function placeBucket(
   decoded: DecodedBucket,
   context: BucketContext,
-  hashers: TreeHashers,
+  hashers: TreeCodes,
   expected?: Expected,
 ): Bucket {
   const addressed = decoded.getBlock();
@@ -535,18 +545,10 @@ export function placeBucket(
     );
 
     const last = entries[entries.length - 1];
-    if (last != null && !context.isHead) {
-      const isBoundary = createIsBoundary(
-        hashers.boundary,
-        decoded.average,
-        level,
+    if (last != null && !context.isHead && !decoded.isClosed) {
+      throw new TypeError(
+        "Last entry must close the bucket unless inside a head bucket.",
       );
-      const before = entries[entries.length - 2];
-      if (!closes(isBoundary(last), before == null || isBoundary(before))) {
-        throw new TypeError(
-          "Last entry must close the bucket unless inside a head bucket.",
-        );
-      }
     }
 
     const range = expected?.range;
@@ -573,6 +575,7 @@ export function placeBucket(
     addressed,
     context,
     decoded.mh,
+    decoded.isClosed,
   );
 }
 

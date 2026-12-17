@@ -18,3 +18,13 @@ export const closes = (
   entryIsBoundary: boolean,
   previousIsBoundary: boolean,
 ): boolean => entryIsBoundary && !previousIsBoundary;
+
+export const lastCloses = (
+  isBoundary: (entry: Entry) => boolean,
+  entries: Entry[],
+): boolean => {
+  const last = entries[entries.length - 1];
+  if (last == null) return false;
+  const previous = entries[entries.length - 2];
+  return closes(isBoundary(last), previous == null || isBoundary(previous));
+};

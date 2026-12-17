@@ -1,5 +1,4 @@
 import { compareKeys } from "../compare.js";
-import { treeHashersOf } from "../hashers.js";
 import {
   AbortOptions,
   Await,
@@ -9,9 +8,9 @@ import {
   Entry,
   KeyRange,
   ProllyTree,
-  TreeHashers,
+  TreeCodes,
 } from "../interface.js";
-import { loadBucket } from "../utils.js";
+import { loadBucket, treeCodesOf } from "../utils.js";
 
 interface CursorWriter {
   (state: CursorState, level: number): Await<void>;
@@ -62,8 +61,8 @@ export const preMove = (
 };
 
 export interface CursorState {
-  store: Pick<BucketStore, "get" | "hashers">;
-  hashers: TreeHashers;
+  store: Pick<BucketStore, "get">;
+  hashers: TreeCodes;
   currentBuckets: Bucket[];
   currentIndex: number;
   isDone: boolean;
@@ -72,7 +71,7 @@ export interface CursorState {
 }
 
 export const createCursorState = (
-  store: Pick<BucketStore, "get" | "hashers">,
+  store: Pick<BucketStore, "get">,
   tree: ProllyTree,
   options?: AbortOptions,
 ): CursorState => {
@@ -84,7 +83,7 @@ export const createCursorState = (
 
   return {
     store,
-    hashers: treeHashersOf(store, tree.root),
+    hashers: treeCodesOf(tree.root),
     currentBuckets,
     currentIndex,
     isDone: currentIndex === -1,

@@ -442,6 +442,7 @@ describe("codec", () => {
           addressed,
           context,
           0x12,
+          true,
         ),
       );
     });
@@ -493,6 +494,23 @@ describe("codec", () => {
       expect(decoded.entries).toEqual(bucket.entries);
     });
 
+    it("reports whether the last entry closes the bucket", () => {
+      const isBoundary = createIsBoundary(testHashers.boundary, 32, 0);
+      const entries: Entry[] = [];
+      for (let id = 0; entries.length < 2; id++) {
+        const e = createEntry(id);
+        // a non-boundary then a boundary: the boundary closes
+        if (isBoundary(e) === (entries.length === 1)) entries.push(e);
+      }
+      const context = { isTail: false, isHead: false };
+      const decoded = decodeBucketBytes(
+        encodeBucket(32, 0, entries, context, testHashers),
+        treeResolver(testHashers),
+      );
+      expect(decoded.isClosed).toBe(true);
+      expect(placeBucket(decoded, context, testHashers).isClosed).toBe(true);
+    });
+
     it("leaves the bucket's place to placeBucket", () => {
       // a level 0 bucket whose last entry does not close: fine for a head
       const isBoundary = createIsBoundary(testHashers.boundary, 32, 0);
@@ -504,6 +522,7 @@ describe("codec", () => {
       const head = { isTail: false, isHead: true };
       const placed = encodeBucket(32, 0, entries, head, testHashers);
       const decoded = decodeBucketBytes(placed, treeResolver(testHashers));
+      expect(decoded.isClosed).toBe(false);
 
       expect(placeBucket(decoded, head, testHashers).getContext()).toEqual(
         head,

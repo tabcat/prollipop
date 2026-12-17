@@ -50,11 +50,11 @@ const tree = createEmptyTree({ hashers: { address: hasher } });
 const loaded = await loadTree(store, root);
 ```
 
-Every function that reads a tree first checks that the store has both of the tree's hashers, matched by multihash code.
+A store reads only buckets made with its hashers, matched by multihash code; `mutate` checks the store has both of the tree's before it starts.
 
 multiformats' own `sha256` does not fit: in browsers it hashes asynchronously.
 
-prollipop reads and writes buckets through a bucket store. `createBucketStore(blockstore, { hashers })` makes one over a blockstore. Functions that only read take `Pick<BucketStore, "get" | "hashers">`, so a read-only store needs no `has` or `put`. A store's `get` decodes a bucket and checks everything its bytes alone decide (canonical DAG-CBOR, bucket shape, sorted keys, child links, and the closing rule within the bucket), so a wrapper around it can cache decoded buckets by CID and skip that work on repeat reads. Buckets passed to `put` were built by prollipop, so a cache can keep them as they are. Wherever a bucket is loaded, prollipop checks it against its place in the tree (hashers, level, key range, and whether its last key must close it), cached or not.
+prollipop reads and writes buckets through a bucket store. `createBucketStore(blockstore, { hashers })` makes one over a blockstore. Functions that only read take `Pick<BucketStore, "get">`; `mutate` and `merge` build buckets, so they also take `hashers`. A store's `get` decodes a bucket and checks everything its bytes alone decide (canonical DAG-CBOR, bucket shape, sorted keys, child links, and the closing rule within the bucket), and reports in `isClosed` whether its last key closes it, so a wrapper around it can cache decoded buckets by CID and skip that work on repeat reads. Buckets passed to `put` were built by prollipop, so a cache can keep them as they are. Wherever a bucket is loaded, prollipop checks it against its place in the tree (hashers, level, key range, and whether it must be closed), cached or not.
 
 Stores are trusted: a store must return the bucket a CID addresses, checked as the default store checks it. The default store trusts its blockstore: every block in a blockstore is expected to have been verified against its CID before it was written, so bucket bytes are not hashed again when they are read. Helia's blockstore verifies blocks fetched from the network, and prollipop hashes every bucket it builds. If you write blocks to a blockstore yourself, verify them first.
 

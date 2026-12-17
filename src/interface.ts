@@ -73,6 +73,13 @@ export interface DecodedBucket extends Prefix {
    */
   readonly entries: Entry[];
 
+  /**
+   * Whether the last entry closes the bucket under the closing rule. Every
+   * bucket but the last on its level must be closed. An empty bucket is not
+   * closed.
+   */
+  readonly isClosed: boolean;
+
   getBlock(): BucketBlock;
 }
 
@@ -143,6 +150,15 @@ export interface TreeHasherOptions {
 }
 
 /**
+ * The multihash codes of a tree's hashers: what checking a bucket's place
+ * needs. A tree's {@link TreeHashers} are its codes too.
+ */
+export interface TreeCodes {
+  readonly address: Pick<Hasher, "code">;
+  readonly boundary: Pick<Hasher, "code">;
+}
+
+/**
  * A tree's hashers, with the boundary hasher resolved.
  */
 export interface TreeHashers extends TreeHasherOptions {
@@ -161,21 +177,21 @@ export type Blockfetcher = Pick<Blockstore, "get">;
 /**
  * Reads and writes buckets. `createBucketStore` makes one from a
  * blockstore; wrap it to add a cache of decoded buckets. Functions that only
- * read take `Pick<BucketStore, "get" | "hashers">`, so a read-only store
- * needs no `has` or `put`.
+ * read take `Pick<BucketStore, "get">`; `mutate` and `merge`, which build
+ * buckets, also need `hashers`.
  *
  * A bucket store is trusted, as blockstores are: `get` must return the
  * bucket `cid` addresses, decoded and checked as the default store does
  * (dag-cbor CIDv1, canonical bytes, bucket shape, sorted keys, child links,
- * and no key but the last closing the bucket). prollipop checks the bucket's
- * place in the tree on every load. Buckets given to `put` were built by
+ * no key but the last closing the bucket, and a correct `isClosed`).
+ * prollipop checks the bucket's place in the tree on every load. Buckets given to `put` were built by
  * prollipop, so a cache can keep them as they are.
  */
 export interface BucketStore {
   /**
-   * The hashers the store decodes with. A tree can be read through the store
-   * only if both of its hashers (its address hash and its boundary hash) are
-   * here; hashers match by multihash code.
+   * The hashers the store decodes with, matched by multihash code. A tree can
+   * be read through the store only if both of its hashers (its address hash
+   * and its boundary hash) are here. `mutate` builds buckets with them.
    */
   readonly hashers: readonly Hasher[];
 

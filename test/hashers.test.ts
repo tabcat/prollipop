@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DefaultEntry } from "../src/impls.js";
 import {
+  cloneTree,
   createBucketStore,
   createEmptyTree,
   diff,
@@ -99,7 +100,7 @@ describe("per-tree hashers", () => {
     ).rejects.toThrow("no hasher for multihash code 0x13");
   });
 
-  it("checks the store has the tree's hashers before reading", async () => {
+  it("mutate checks the store has the tree's hashers before reading", async () => {
     const a = new MemoryBlockstore();
     const tree = createEmptyTree({ hashers: sha512Bucket, average: 8 });
     await build(a, tree);
@@ -108,18 +109,38 @@ describe("per-tree hashers", () => {
       { get: (cid, options) => (gets++, a.get(cid, options)) },
       [sha256],
     );
-    const missing = "no hasher for multihash code 0x13";
     await expect(drain(mutate(counted, tree, [[entryOf(-1)]]))).rejects.toThrow(
+      "no hasher for multihash code 0x13",
+    );
+    expect(gets).toBe(0);
+  });
+
+  it("reads through a store without the tree's hashers fail at the first get", async () => {
+    const a = new MemoryBlockstore();
+    const tree = createEmptyTree({ hashers: sha512Bucket, average: 8 });
+    await build(a, tree);
+    const other = cloneTree(tree);
+    for await (const { buckets } of mutate(storeOf(a, all), other, [
+      [entryOf(-1)],
+    ])) {
+      for (const [, added] of buckets) {
+        if (added != null) {
+          await a.put(added.getBlock().cid, added.getBlock().bytes);
+        }
+      }
+    }
+    const lacking = storeOf(a, [sha256]);
+    const missing = "no hasher for multihash code 0x13";
+    await expect(
+      drain(range(lacking, tree, ["MIN_KEY", "MAX_KEY"])),
+    ).rejects.toThrow(missing);
+    await expect(loadTree(lacking, tree.root.getBlock().cid)).rejects.toThrow(
       missing,
     );
+    // the right tree's buckets are read through the right store
     await expect(
-      drain(range(counted, tree, ["MIN_KEY", "MAX_KEY"])),
+      drain(diff(storeOf(a, all), tree, other, lacking)),
     ).rejects.toThrow(missing);
-    // the right tree's store is checked too
-    await expect(
-      drain(diff(storeOf(a, all), tree, tree, counted)),
-    ).rejects.toThrow(missing);
-    expect(gets).toBe(0);
   });
 
   it("rejects diffing trees with different address hashers", async () => {

@@ -25,6 +25,7 @@ export class DefaultDecodedBucket implements DecodedBucket {
     readonly entries: Entry[],
     addressed: BucketBlock,
     readonly mh: number,
+    readonly isClosed: boolean,
   ) {
     this.#addressed = addressed;
   }
@@ -46,6 +47,7 @@ export class DefaultBucket implements Bucket {
     addressed: BucketBlock,
     context: BucketContext,
     readonly mh: number,
+    readonly isClosed: boolean,
   ) {
     this.#addressed = addressed;
     this.#context = context;

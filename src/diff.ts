@@ -22,7 +22,6 @@
 import { Diff, ExclusiveDiff } from "@tabcat/sorted-sets/difference";
 import type { CID } from "multiformats/cid";
 import { compareBytes, compareKeys, sortBucketDiffs } from "./compare.js";
-import { treeHashersOf } from "./hashers.js";
 import {
   AbortOptions,
   Bucket,
@@ -30,10 +29,16 @@ import {
   BucketStore,
   Entry,
   ProllyTree,
-  TreeHashers,
+  TreeCodes,
 } from "./interface.js";
 import { entryDiff } from "./mutate.js";
-import { PlacedBucket, loadBucket, pushAll, toHex } from "./utils.js";
+import {
+  PlacedBucket,
+  loadBucket,
+  pushAll,
+  toHex,
+  treeCodesOf,
+} from "./utils.js";
 
 export type EntryDiff = Diff<Entry>;
 export type BucketDiff = ExclusiveDiff<Bucket>;
@@ -112,9 +117,9 @@ const childRefs = (
  * Loads the bucket a ref points at, validating it against its place.
  */
 const load = async (
-  store: Pick<BucketStore, "get" | "hashers">,
+  store: Pick<BucketStore, "get">,
   ref: Ref,
-  hashers: TreeHashers,
+  hashers: TreeCodes,
   options?: AbortOptions,
 ): Promise<Bucket> =>
   ref.bucket ??
@@ -176,11 +181,11 @@ async function* loadInOrder<T>(
  * the buckets passed above it (all loaded, since they are all diffs).
  */
 async function descend(
-  store: Pick<BucketStore, "get" | "hashers">,
+  store: Pick<BucketStore, "get">,
   root: Bucket,
   level: number,
   concurrency: number,
-  hashers: TreeHashers,
+  hashers: TreeCodes,
   options?: AbortOptions,
 ): Promise<[Ref[], Bucket[]]> {
   let frontier: Ref[] = [rootRef(root)];
@@ -245,10 +250,10 @@ interface SideRef {
  * the most loads in flight
  */
 export async function* diff(
-  store: Pick<BucketStore, "get" | "hashers">,
+  store: Pick<BucketStore, "get">,
   left: ProllyTree,
   right: ProllyTree,
-  rightStore?: Pick<BucketStore, "get" | "hashers">,
+  rightStore?: Pick<BucketStore, "get">,
   options?: DiffOptions,
 ): AsyncIterable<ProllyTreeDiff> {
   options?.signal?.throwIfAborted();
@@ -260,9 +265,7 @@ export async function* diff(
     throw new Error("Provided trees are not compatible.");
   }
   const rightSource = rightStore ?? store;
-  const hashers: TreeHashers = treeHashersOf(store, left.root);
-  // the right store decodes the right tree's buckets: check it can
-  treeHashersOf(rightSource, right.root);
+  const hashers: TreeCodes = treeCodesOf(left.root);
 
   const level = Math.min(left.root.level, right.root.level);
 

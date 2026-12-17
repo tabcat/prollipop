@@ -29,7 +29,12 @@
 
 import { encode } from "@ipld/dag-cbor";
 import { CID } from "multiformats/cid";
-import { IsBoundary, closes, createIsBoundary } from "./boundary.js";
+import {
+  IsBoundary,
+  closes,
+  createIsBoundary,
+  lastCloses,
+} from "./boundary.js";
 import { ensureSortedKeysIterable } from "./common.js";
 import { compareBytes, compareKeys, sortBucketDiffs } from "./compare.js";
 import { BUCKET_VERSION } from "./constants.js";
@@ -208,14 +213,7 @@ export function chunkEntries(
 export function closedAtEnd(isBoundary: IsBoundary, entries: Entry[]): boolean {
   // whether an entry closes depends only on it and its predecessor, and the
   // entry before `entries` is a boundary (they follow a close)
-  const last = entries[entries.length - 1];
-  const previous = entries[entries.length - 2];
-
-  if (last == null) {
-    return true;
-  }
-
-  return closes(isBoundary(last), previous == null || isBoundary(previous));
+  return entries.length === 0 || lastCloses(isBoundary, entries);
 }
 
 /**
@@ -298,6 +296,7 @@ const madeBucket = (
   entries: Entry[],
   context: BucketContext,
   hashers: TreeHashers,
+  isClosed: boolean,
 ): Bucket => {
   const mh = hashers.boundary.code;
   const bytes = encode({
@@ -315,6 +314,7 @@ const madeBucket = (
     { bytes, cid: bucketCid(bytes, hashers.address) },
     context,
     mh,
+    isClosed,
   );
 };
 
@@ -410,6 +410,7 @@ const virtualBucket = (
     { bytes, cid: bucketCid(bytes, hashers.address) },
     { isTail: true, isHead: true },
     mh,
+    lastCloses(createIsBoundary(hashers.boundary, average, level), entries),
   );
 };
 
@@ -461,7 +462,7 @@ interface LevelSource {
 }
 
 const cursorSource = (
-  store: Pick<BucketStore, "get" | "hashers">,
+  store: Pick<BucketStore, "get">,
   tree: ProllyTree,
   level: number,
   options?: AbortOptions,
@@ -597,6 +598,7 @@ async function* rebuildLevel(
           isHead: span.end.isHead && i === chunks.length - 1,
         },
         hashers,
+        lastCloses(isBoundary, chunk),
       ),
     );
 

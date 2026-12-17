@@ -38,7 +38,7 @@ export interface Cursor extends CursorState {}
  * @returns
  */
 export const createCursor = (
-  store: Pick<BucketStore, "get" | "hashers">,
+  store: Pick<BucketStore, "get">,
   tree: ProllyTree,
   options?: AbortOptions,
 ): Cursor => {

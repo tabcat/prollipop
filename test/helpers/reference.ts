@@ -12,7 +12,7 @@ import { encode } from "@ipld/dag-cbor";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { CID } from "multiformats/cid";
 import { create as createMultihashDigest } from "multiformats/hashes/digest";
-import { createIsBoundary } from "../../src/boundary.js";
+import { createIsBoundary, lastCloses } from "../../src/boundary.js";
 import { compareBytes } from "../../src/compare.js";
 import { DefaultBucket, DefaultEntry } from "../../src/impls.js";
 import type { Bucket, Entry } from "../../src/interface.js";
@@ -75,6 +75,7 @@ const referenceBucket = (
     },
     { isTail, isHead },
     0x12,
+    lastCloses(createIsBoundary(sha256Hasher, average, level), entries),
   );
 };
 

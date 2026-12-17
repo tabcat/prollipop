@@ -73,6 +73,7 @@
   "license": "MIT",
   "dependencies": {
     "@ipld/dag-cbor": "^11.0.0",
+    "@libp2p/logger": "^6.2.17",
     "@tabcat/sorted-sets": "^4.2.2",
     "interface-blockstore": "^7.0.1",
     "multiformats": "^14.0.8",

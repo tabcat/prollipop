@@ -19,6 +19,7 @@
  * computed, not what they are: concatenated, they are the same diffs.
  */
 
+import { logger } from "@libp2p/logger";
 import { Diff, ExclusiveDiff } from "@tabcat/sorted-sets/difference";
 import type { CID } from "multiformats/cid";
 import { compareBytes, compareKeys, sortBucketDiffs } from "./compare.js";
@@ -39,6 +40,8 @@ import {
   toHex,
   treeCodesOf,
 } from "./utils.js";
+
+const log = logger("prollipop:diff");
 
 export type EntryDiff = Diff<Entry>;
 export type BucketDiff = ExclusiveDiff<Bucket>;
@@ -266,6 +269,12 @@ export async function* diff(
   }
   const rightSource = rightStore ?? store;
   const hashers: TreeCodes = treeCodesOf(left.root);
+  log(
+    "diffing %c and %c (concurrency %d)",
+    left.root.getBlock().cid,
+    right.root.getBlock().cid,
+    concurrency,
+  );
 
   const level = Math.min(left.root.level, right.root.level);
 
@@ -338,6 +347,13 @@ export async function* diff(
     // first instead of holding back every entry diff below its last key.
     const leftOnly = lefts.filter((r) => !rightDigests.has(r.hex));
     const rightOnly = rights.filter((r) => !leftDigests.has(r.hex));
+    log.trace(
+      "level %d: %d left-only and %d right-only buckets, %d moved",
+      l,
+      leftOnly.length,
+      rightOnly.length,
+      nextMoved.length,
+    );
     const sides: SideRef[] = leftOnly
       .map((ref) => ({ ref, left: true }))
       .concat(rightOnly.map((ref) => ({ ref, left: false })))
@@ -415,7 +431,14 @@ export async function* diff(
     const out = take();
     if (out != null) yield out;
 
-    if (l === 0) return;
+    if (l === 0) {
+      log(
+        "diffed %c and %c",
+        left.root.getBlock().cid,
+        right.root.getBlock().cid,
+      );
+      return;
+    }
 
     lefts = nextLefts;
     rights = nextRights;

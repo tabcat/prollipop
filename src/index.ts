@@ -1,3 +1,4 @@
+import { logger } from "@libp2p/logger";
 import { pairwiseTraversal } from "@tabcat/sorted-sets/util";
 import { CID } from "multiformats/cid";
 import { ensureSortedKeysIterable, findUpperBound } from "./common.js";
@@ -33,6 +34,8 @@ import {
   storeOptions,
   toKey,
 } from "./utils.js";
+
+const log = logger("prollipop");
 
 export { DEFAULT_CONCURRENCY } from "./diff.js";
 export type {
@@ -110,7 +113,15 @@ export async function loadTree(
   root: CID,
   options?: AbortOptions,
 ): Promise<ProllyTree> {
-  return new DefaultProllyTree(await loadRootBucket(store, root, options));
+  log("loading tree %c", root);
+  const bucket = await loadRootBucket(store, root, options);
+  log(
+    "loaded tree %c: level %d, average %d",
+    root,
+    bucket.level,
+    bucket.average,
+  );
+  return new DefaultProllyTree(bucket);
 }
 
 /**
@@ -184,6 +195,11 @@ export async function* search(
       }
 
       if (results.length > 0) {
+        log.trace(
+          "search yields %d results from bucket %c",
+          results.length,
+          currentBucket.getBlock().cid,
+        );
         yield results;
         results = [];
       }
@@ -226,7 +242,14 @@ export async function* range(
       cursor.currentIndex++;
     }
 
-    if (entries.length) yield entries;
+    if (entries.length) {
+      log.trace(
+        "range yields %d entries from bucket %c",
+        entries.length,
+        bucket.getBlock().cid,
+      );
+      yield entries;
+    }
     await nextBucket(cursor);
   }
 }
@@ -261,6 +284,11 @@ export async function* merge(
   }
 
   remoteStore = remoteStore ?? store;
+  log(
+    "merging %c into %c",
+    source.root.getBlock().cid,
+    target.root.getBlock().cid,
+  );
 
   async function* getDifferentEntries() {
     for await (const { entries } of diff(
@@ -315,6 +343,12 @@ export async function* sync(
   options?: DiffOptions,
 ): AsyncIterable<CID[]> {
   remoteStore = remoteStore ?? store;
+  log(
+    "syncing %c to %c",
+    target.root.getBlock().cid,
+    source.root.getBlock().cid,
+  );
+  let written = 0;
 
   for await (const { buckets } of diff(
     store,
@@ -337,9 +371,16 @@ export async function* sync(
       await Promise.all(
         missing.map((s) => store.put(s, storeOptions(options))),
       );
+      written += missing.length;
+      log.trace(
+        "sync wrote %d of %d new buckets",
+        missing.length,
+        added.length,
+      );
       yield missing.map((s) => s.getBlock().cid);
     }
   }
 
   target.root = source.root;
+  log("synced to %c: wrote %d buckets", source.root.getBlock().cid, written);
 }

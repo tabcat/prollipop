@@ -11,6 +11,9 @@ importers:
       '@ipld/dag-cbor':
         specifier: ^11.0.0
         version: 11.0.0
+      '@libp2p/logger':
+        specifier: ^6
+        version: 6.2.17
       '@tabcat/sorted-sets':
         specifier: ^4.2.2
         version: 4.2.2

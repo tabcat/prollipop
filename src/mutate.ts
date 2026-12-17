@@ -28,6 +28,7 @@
  */
 
 import { encode } from "@ipld/dag-cbor";
+import { logger } from "@libp2p/logger";
 import { CID } from "multiformats/cid";
 import {
   IsBoundary,
@@ -776,26 +777,42 @@ export async function* mutate(
 ): AsyncIterable<ProllyTreeDiff> {
   options?.signal?.throwIfAborted();
 
+  const oldCid = tree.root.getBlock().cid;
+  log("mutating tree %c (level %d)", oldCid, tree.root.level);
   const steps = mutateSteps(
     store,
     { root: tree.root, hashers: treeHashersOf(store, tree.root) },
     updates,
     options,
   );
-  let step: IteratorResult<ProllyTreeDiff, Bucket>;
+  let step: IteratorResult<ProllyTreeDiff, Bucket> | undefined;
+  let failed = false;
   try {
     step = await steps.next();
     while (step.done !== true) {
       yield step.value;
       step = await steps.next();
     }
+  } catch (err) {
+    failed = true;
+    log.error("mutate of %c failed, the tree keeps its root: %e", oldCid, err);
+    throw err;
   } finally {
+    if (!failed && step?.done !== true) {
+      log.trace("mutate of %c ended early, the tree keeps its root", oldCid);
+    }
     // a consumer that stops early ends the steps too, closing the input
     await steps.return(undefined as never);
   }
 
   // set after yielding, so consumers still see the old root while handling diffs
   tree.root = step.value;
+  log(
+    "mutated %c to %c (level %d)",
+    oldCid,
+    tree.root.getBlock().cid,
+    tree.root.level,
+  );
 }
 
 /**
@@ -804,6 +821,8 @@ export async function* mutate(
 interface HashedTree extends ProllyTree {
   readonly hashers: TreeHashers;
 }
+
+const log = logger("prollipop:mutate");
 
 async function* mutateSteps(
   store: Pick<BucketStore, "get" | "hashers">,
@@ -849,6 +868,7 @@ async function* mutateLevels(
 
     // rebuild the level, yielding window by window
     options?.signal?.throwIfAborted();
+    log.trace("rebuilding level %d", level);
     const run = rebuildLevel(
       source,
       average,
@@ -866,11 +886,24 @@ async function* mutateLevels(
         buckets.push([oldRoot, null]);
       }
       if (entryDiffs.length > 0 || buckets.length > 0) {
+        log.trace(
+          "level %d window: %d entry diffs, %d buckets removed, %d added",
+          level,
+          entryDiffs.length,
+          removed.length,
+          added.length,
+        );
         yield { entries: entryDiffs, buckets: sortBucketDiffs(buckets) };
       }
       step = await run.next();
     }
     const summary = step.value;
+    log.trace(
+      "level %d rebuilt %d buckets, %d updates for the level above",
+      level,
+      summary.rebuilt,
+      summary.next.length,
+    );
 
     if (summary.rebuilt < 2) {
       const untouched = source.isEmpty

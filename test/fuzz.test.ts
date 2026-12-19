@@ -197,7 +197,7 @@ async function oneRun(seed: number) {
     const updates = updatesFor(rnd, model, space);
     // split into batches of random sizes, sometimes async
     const batches: Update[][] = [];
-    for (let i = 0; i < updates.length; ) {
+    for (let i = 0; i < updates.length;) {
       const n = 1 + Math.floor(rnd() * 8);
       batches.push(updates.slice(i, i + n));
       i += n;

@@ -135,8 +135,7 @@ export async function runRamp(
     );
   }
   const listing = JSON.parse(listed.stdout.trim()) as
-    | Step[]
-    | { steps: Step[]; grid?: boolean; killAfterMs?: number };
+    Step[] | { steps: Step[]; grid?: boolean; killAfterMs?: number };
   const { steps, grid, killAfterMs } = Array.isArray(listing)
     ? { steps: listing, grid: false, killAfterMs: undefined }
     : listing;

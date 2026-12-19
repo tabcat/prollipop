@@ -15,8 +15,8 @@ importers:
         specifier: ^6.2.17
         version: 6.2.17
       '@tabcat/sorted-sets':
-        specifier: ^4.2.2
-        version: 4.2.2
+        specifier: ^5.0.0
+        version: 5.0.0
       interface-blockstore:
         specifier: ^7.0.1
         version: 7.0.1
@@ -408,9 +408,9 @@ packages:
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
 
-  '@tabcat/sorted-sets@4.2.2':
-    resolution: {integrity: sha512-/Ge10b1ATZ566MZI9lo0JwiWi1I4ObMeXezPE9hmFzSjTemN0tdLDRodwOjmU/L8J+bs7U6Eh+BcED0Xg7GneA==}
-    engines: {node: '>=20'}
+  '@tabcat/sorted-sets@5.0.0':
+    resolution: {integrity: sha512-qzqY+ZNeIhQ99gtm2jKKLUTtKWS8UWlOSAw4N1jywjrGtgETk5CSJ6EQZpQx4r93dpVihayuXkO/DzPHp2CtnA==}
+    engines: {node: '>=22.22.1'}
 
   '@types/chai@5.2.3':
     resolution: {integrity: sha512-Mw558oeA9fFbv65/y4mHtXDs9bPnFMZAL/jxdPFUpOHHIXX91mcgEHbS5Lahr+pwZFR8A7GQleRWeI6cGFC2UA==}
@@ -1212,7 +1212,7 @@ snapshots:
 
   '@standard-schema/spec@1.1.0': {}
 
-  '@tabcat/sorted-sets@4.2.2': {}
+  '@tabcat/sorted-sets@5.0.0': {}
 
   '@types/chai@5.2.3':
     dependencies:
